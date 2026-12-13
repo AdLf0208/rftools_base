@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.4**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.5**, mod API `0.2`, at
 Horizon **`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `0a875da` on
 2026-12-13, [`## Recut to 11cd443 + information screen / infused chain`](#recut-to-11cd443--information-screen--infused-chain-2026-12-13-023);
@@ -1006,3 +1006,164 @@ hopper/paper/redstone/iron consumed), sneak-right-click it on a chest with
 known contents, and read the filter's parsed `Mode:`/contents back through
 `ctl screen` — with the same sneak-click on an empty hand as the no-effect
 control.
+
+## Filter Module capture + read view (2026-12-13, 0.2.5)
+
+### Gate (first, logged in `evidence/rftoolsbase/filtermodule-gate/gate.log`)
+
+From the jar (`rftoolsbase-1.21-6.0.11.jar` recipe/lang/Patchouli/classes)
+against the `11cd443` SDK surface:
+
+| Item | Jar evidence | Pin surface | Verdict |
+|---|---|---|---|
+| `filter_module` | recipe ` h `/`rir`/` p ` (hopper, `#c:ingots/iron`, paper, redstone ×2), result ×1; Patchouli: sneak-right-click an inventory adds all its contents, sneak-right-click a block adds that block, GUI edits mode/tags/NBT/damage; lang `Mode: `; `FilterModuleContainer`/`GuiFilterModule`/`FilterModuleData` classes | `MenusServerHost::open_menu`, `PlayerRef::open_mod_menu`, `Registrar::item_container`/`::menu_part`, `ItemContainerProvider`, `MenuPart` all present; `PlayerRef::is_secondary_use_active` (sneak) present | **carried (capture + read view minimum)** |
+| `crafting_card` | recipe ×8 (paper ×2, redstone, crafting table); `CraftingCardContainer`/`GuiCraftingCard`/`CraftingCardData` (stores a recipe) | same surfaces present | **not ported** — census only this slice; next slice |
+
+`PlayerRef::open_menu` opens a block-entity menu, so the minimum uses the
+tablet precedent (`MenusServerHost::open_menu`: rows + title + slots, clicks
+move nothing) plus a registered `rftoolsbase:filter` component for storage.
+Sneak must be **held** (`ctl key shift down`) across the click: `interact
+--sneak` alone reads as not sneaking at `on_item_use_first` (measured in
+enderstorage/framedblocks; re-measured in the gate note).
+
+Blocked rows stand, not retried: `blocked(no-neighbour-energy-read)`,
+`blocked(wrench-mode-component)`, `blocked(no-open-book-handle)`, tablet
+not ported (no `ITabletSupport` consumer).
+
+### What landed (0.2.5)
+
+- `rftoolsbase:filter_module` item: jar model + texture (304 B) byte-for-byte,
+  `stick` template, jar recipe in 26.3 ingredient form, jar advancement,
+  lang (name + header/gold/info), creative-tab entry.
+- Behaviour (minimum): `ItemPart::tooltip` adds the jar header/gold lines and
+  the carried `Mode:` line; `on_item_use_first` — a **sneak** click on a
+  vanilla `minecraft:chest` captures its distinct contents (first-seen order,
+  counts merged, capped at 27 distinct) into the held stack's
+  `rftoolsbase:filter` component (`{mode, items:[{id,count}]}`), tells the
+  player `Filter captured Mode: …: <id> xN, …` and opens the read view
+  (3 rows, title `Mode: Whitelist (N entries)`, one count-1 stack per
+  distinct id); `use_item` (plain use) reopens that read view from the
+  component. Spectators, non-chest blocks and non-sneak clicks fall through.
+- Runtime: `FilterMode`, `filter_action`, `capture_filter`, `FilterData`
+  (`title`/`capture_line`) — 5 new tests (26 → **31**).
+- Deviations recorded, not faked: the GUI is a **read view** (no editing, no
+  mode toggle — a capture always writes Whitelist, the jar default; no
+  tags, NBT or damage matching); sneak-clicking a block to add it is not
+  implemented; only a vanilla chest is captured from (other inventories are
+  not); display slots collapse each entry to count 1 (the merged counts live
+  in the component and the capture line).
+
+### Harness fixes measured this slice (phase M had never run)
+
+The adopted implementation came with an e2e phase M that had never been run;
+five harness defects were found and fixed in `tools/e2e.sh` (logs
+`e2e-red-*.log`): chest clicks must use the **west** face (the chest shape is
+14/16 high, so an `up` aim ray hits its west face first and `ctl interact`
+refuses); the chest stands at z=-13 **inside** the arena floor (z=-14..14 —
+at z=-16 the player fell past it and it never opened); the plain chest read
+runs **empty-handed** (with the module held, a plain click is the module's
+own use); container/menu slots read back as **300+** and the title as a Text
+array in the screen JSON; and the plain-use/empty-hand steps teleport beside
+their targets and reuse the measured empty slot. `open_table` also gained
+one retry (a table click once landed before the menu registered under load).
+
+### Ladder (pin `11cd443`; `BUILD_LOCAL` unset forwarded first per step)
+
+All compile steps ran **forwarded**: test **31 passed** · clippy 0 warnings ·
+fmt clean · build ×2 byte-identical (`CMP:identical`) · check exit 0. **Fits**
+forwarded failed twice (GitHub API 403 from the remote runner,
+`sdk-fits-forwarded*.log`), so fits ran scoped-local after that logged
+failure (`11cd443 made for`, exit 0; the 0.2.3 precedent). `verify-sdk-package.py`
+1/1. Only **step=e2e** went scoped-local: the forwarded run failed with the
+known precedent (launcher `GAME` env not carried remotely —
+`missing horizon-client: …/target/horizon-cargo/fast/horizon-client`,
+`e2e-forwarded.log`), so `BUILD_LOCAL=1` was used for step=e2e only.
+Launcher build: `native-11cd443-a74a819fe84a`, rftoolsbase 0.2.5.
+
+Note on adopted bytes: the delivered package on disk when this finish-only
+respawn started was 67,441 B (`ede32f0a…`). Two stale packed doc lines were
+fixed before the ladder (README test count, a `lib.rs` comment naming 14
+tests) and `CONTENT.md` gained its slice-4 section, so the rebuilt package
+below is the delivered 0.2.5 — production behaviour is the adopted code.
+
+Package: **67,438 B**, SHA-256
+`e1a4ffacf401c86498065c1cf72bdaf49db3110173977eb8af082415f0cd6f6c`, 86 entries.
+Evidence: `ports/_shared/evidence/rftoolsbase/filtermodule-gate/`.
+
+### In-game transcript (quoted from `e2e.log`, same run as A–L)
+
+```
+== M: filter_module crafts ( h /rir/ p ), captures a known chest, empty hand does nothing ==
+  filter_module pattern -> 'rftoolsbase:filter_module x1'
+  filter done: filter_module=1, hopper=0, iron=0, paper=0, redstone=0
+  chest contents before capture (parsed): [{"slot":300,"item":"minecraft:diamond","count":3},{"slot":301,"item":"minecraft:emerald","count":5},{"slot":302,"item":"minecraft:diamond","count":2}]
+  filter entry before capture (parsed): [{"count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  capture screen: {"screen":"container","title":[{…"text":"Mode: Whitelist (2 entries)"}]}
+  parsed capture title: 'Mode: Whitelist (2 entries)'
+  parsed capture slots: [{"slot":300,"item":"minecraft:diamond","count":1},{"slot":301,"item":"minecraft:emerald","count":1}]
+  parsed capture line: 'Filter captured Mode: Whitelist: minecraft:diamond x5, minecraft:emerald x5'
+  filter entry after capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:5,id:\"minecraft:diamond\"},{count:5,id:\"minecraft:emerald\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+== M read-back: a plain use reopens the captured view; the chest is unchanged ==
+  parsed read-back title: 'Mode: Whitelist (2 entries)' slots: [{"slot":300,"item":"minecraft:diamond","count":1},{"slot":301,"item":"minecraft:emerald","count":1}]
+  chest contents after capture (parsed): [{"slot":300,"item":"minecraft:diamond","count":3},{"slot":301,"item":"minecraft:emerald","count":5},{"slot":302,"item":"minecraft:diamond","count":2}]
+== M control: an empty-hand sneak click captures nothing ==
+  control screen title: 'Chest' (screen: container)
+  filter entry after control (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:5,id:…mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  chest contents after control (parsed): [{"slot":300,"item":"minecraft:diamond","count":3},{"slot":301,"item":"minecraft:emerald","count":5},{"slot":302,"item":"minecraft:diamond","count":2}]
+PASS: …
+EXIT:0
+```
+
+Vision: `filter-screen.png` (the capture screenshot) was opened and read —
+a container titled `Mode: Whitelist (2 entries)` with a diamond in slot 0
+and an emerald in slot 1, the filter item in the hotbar, and the capture
+chat line — matching the parsed title/slots exactly.
+
+SELFTEST=1: `FAIL: SELFTEST: the filter_module pattern crafted
+rftoolsbase:filter_module x1, so the assertion is alive` + `EXIT:1`
+(`e2e-selftest.log`). (SELFTEST moved from L to M this slice; L keeps its
+stone-floor control and exact machine numbers in the same run.)
+
+### Coverage at this pin (0.2.5)
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` block + BE + menu/tooltip | **tested** — A–G same run |
+| `machine_frame` recipe | **tested** — H |
+| `infused_diamond` / `infused_enderpearl` | **tested** — I/J |
+| `information_screen` block/item | **tested (placement)** — K |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — unchanged |
+| `smartwrench` (normal mode: craft, tooltip, rotate) | **tested** — L same run (facing north→east, numbers unchanged exact, stone control) |
+| `smartwrench` sneak pickup / select mode / air mode-change | `blocked(wrench-mode-component)` — unchanged |
+| `filter_module` (craft, sneak-capture from a chest, Mode/contents read view) | **tested** — M: x1 crafted with hopper/iron/paper/redstone consumed; sneak-click merges diamond x3+x2 and emerald x5 (title `Mode: Whitelist (2 entries)`, slots 300/301 count-1, capture line merged, component on the held stack parsed); plain use reopens the exact view; chest unchanged exact; empty-hand sneak control changes neither module nor chest; SELFTEST EXIT:1; screenshot read and matching |
+| `filter_module` editable GUI (mode toggle, tags, NBT/damage), sneak-click-a-block, non-chest inventories | **not ported** — read view only; capture always writes Whitelist |
+| `crafting_card` | **not ported** — census this slice (recipe ×8); next slice |
+| `tablet`, `tablet_filled` | **not ported** — no `ITabletSupport` consumer in this port |
+| `manual` | `blocked(no-open-book-handle)` — unchanged |
+| shard ores/worldgen, `security_manager` (unregistered in 1.21), Patchouli guide | **not ported** (worldgen-last) |
+
+### Changelog 0.2.5
+
+Adds `rftoolsbase:filter_module`: crafted from its jar recipe (hopper, iron
+ingot, paper, 2 redstone), a sneak right-click on a chest captures its
+distinct contents into the module (merged counts, whitelist mode), and a
+plain use shows the captured Mode and entries in a read view — proven in
+game on a chest holding diamond ×3+×2 and emerald ×5 (screen title
+`Mode: Whitelist (2 entries)`, capture line merging diamond ×5/emerald ×5,
+chest and stored filter unchanged by an empty-hand sneak-click control).
+The editable GUI (mode/tags/NBT/damage), sneak-click-a-block and non-chest
+inventories are recorded gaps, not faked. Version 0.2.5; 31 tests green.
+
+### Next slice
+
+**`crafting_card`** — the last item-GUI tool from the gate (census in
+`evidence/rftoolsbase/filtermodule-gate/gate.log`): recipe ×8 (paper ×2,
+redstone, crafting table), `CraftingCardContainer`/`GuiCraftingCard`/
+`CraftingCardData` storing a recipe, same `open_menu` + component surfaces
+this slice proved. It fits the same `machines` tier. The in-game assertion
+that would prove it: craft `rftoolsbase:crafting_card` ×8 from its jar
+recipe in a real table (result count 8, paper/redstone/table consumed),
+store a known recipe (e.g. `rftoolsbase:machine_frame`) by clicking it in
+the card GUI / `ctl screen`, read the parsed stored recipe back from the
+card's component and screen title — with the same click sequence on an
+empty card (or a stone-filled grid) as the no-effect control.

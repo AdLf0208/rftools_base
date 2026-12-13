@@ -1,7 +1,7 @@
 //! RFToolsBase for Horizon — the Machine Infuser and the machine family.
 //!
 //! [`runtime`] is the port's pure logic (the shard cost curve, the five-tick infusion cycle and
-//! the menu's data slots) and carries its own 14 tests; this file is only the game glue.
+//! the menu's data slots) and carries its own tests; this file is only the game glue.
 //!
 //! The machine is a block entity with a 60,000 FE buffer, two slots (a dimensional shard in slot
 //! 0, one infusable machine in slot 1) and a server tick: a shard costs
@@ -16,14 +16,18 @@ use std::array;
 use mod_api::{
     self, BlockEntityPart, BlockEntityRef, BlockEntityTickEvent, BlockEntityTickReply,
     BlockEntityTicksEvent, BlockPart, BlockUpdateFlags, ClientHost, Command, CommandArgumentValue,
-    CommandSource, ComponentTypesEvent, Compound, DimensionKey, Flow, Hooks, Host, HostBlockStates,
-    HostTransaction, Identifier, InteractionResult, ItemPart, ItemStack, LevelRef, ModContainer,
-    ModEnergyBuffer, OnBlockPlacedByEvent, OnItemUseFirstEvent, PlayerRef, RegisterCommandsEvent,
-    Registrar, RegistrationContext, RunModCommandEvent, Screen, ScreenDrawEvent, ScreenEvent,
-    ServerHost, Tag, Text, TooltipEvent,
+    CommandSource, ComponentTypesEvent, Compound, DimensionKey, Flow, Hand, Hooks, Host,
+    HostBlockStates, HostSide, HostTransaction, Identifier, InteractionResult, ItemPart, ItemStack,
+    LevelRef, MenuReplace, ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent,
+    OnItemUseFirstEvent, PlayerRef, RegisterCommandsEvent, Registrar, RegistrationContext,
+    RunModCommandEvent, Screen, ScreenDrawEvent, ScreenEvent, ServerHost, Tag, Text, TooltipEvent,
+    UseItemEvent,
 };
 
-use runtime::{CAPACITY, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine};
+use runtime::{
+    CAPACITY, FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FilterAction, FilterData, FilterEntry,
+    FilterMode, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine,
+};
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
 const MACHINE_INFUSER: &str = "rftoolsbase:machine_infuser";
@@ -50,6 +54,12 @@ const TOOLTIP_YELLOW: u32 = 0xFFFF_FF55;
 const SCREEN_GREY: u32 = 0xFF40_4040;
 /// The Smart Wrench item (`SmartWrenchItem`); carried in its normal mode only.
 const SMARTWRENCH: &str = "rftoolsbase:smartwrench";
+/// The Filter Module item (`FilterModuleItem`); carried as capture + read view.
+const FILTER_MODULE: &str = "rftoolsbase:filter_module";
+/// The component the captured filter travels in (jar `FilterModuleData`).
+const COMPONENT_FILTER: &str = "rftoolsbase:filter";
+/// The inventory this slice captures from: a vanilla chest.
+const CHEST: &str = "minecraft:chest";
 /// The wrench tooltip's two lines, jar lang `message.rftoolsbase.smartwrench.header/.gold`.
 const WRENCH_HEADER: &str = "General Smart Wrench. Right-click on air to change mode";
 const WRENCH_GOLD: &str =
@@ -68,6 +78,11 @@ struct MachineItem;
 /// The Smart Wrench's Part: its tooltip lines and the normal-mode rotation.
 #[derive(Clone, Copy, Debug, Default)]
 struct SmartWrenchItem;
+
+/// The Filter Module's Part: its tooltip lines, the sneak-click capture on a
+/// chest and the plain-use read view.
+#[derive(Clone, Copy, Debug, Default)]
+struct FilterItem;
 
 /// The item domain: two slots — a shard in 0, the machine in 1 — with every face reaching both
 /// and automation allowed to take the finished machine out of slot 1
@@ -217,6 +232,248 @@ impl ItemPart for SmartWrenchItem {
     ) -> Option<InteractionResult> {
         wrench_rotate(host, event.click.player, event.click.pos)
     }
+}
+
+#[mod_api::horizon_part]
+impl ItemPart for FilterItem {
+    /// The jar's tooltip lines (`FilterModuleItem` lang `.header/.gold/.info`):
+    /// the header and gold lines verbatim, then the carried mode.
+    fn tooltip(&self, _host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
+        event.lines.push((Text::literal(FILTER_HEADER), u32::MAX));
+        event.lines.push((Text::literal(FILTER_GOLD), u32::MAX));
+        let mode = filter_from_stack(event.stack).mode;
+        event
+            .lines
+            .push((Text::literal(format!("Mode: {}", mode.name())), u32::MAX));
+    }
+
+    /// The module's first say on a block click, before the chest's own use
+    /// (the chest would otherwise swallow the click and open): a sneak click
+    /// on a chest captures its contents into the held module and opens the
+    /// read view. Every other click falls through untouched.
+    fn on_item_use_first(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut OnItemUseFirstEvent<'_>,
+    ) -> Option<InteractionResult> {
+        filter_capture(host, event.click.player, event.click.pos)
+    }
+
+    /// A plain use (right-click held, in air or past a block that let the
+    /// click through) opens the read view of what the module already holds.
+    fn use_item(
+        &self,
+        host: HostSide<'_>,
+        event: &mut UseItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let HostSide::Server(server) = host else {
+            return None;
+        };
+        if event.hand != Hand::Main {
+            return None;
+        }
+        let player = server.player(event.player)?;
+        if player.is_spectator(&*server) == Some(true)
+            || player.is_secondary_use_active(&*server).unwrap_or(false)
+        {
+            return None;
+        }
+        let data = filter_from_stack(event.stack);
+        open_filter_view(server, event.player, &data)?;
+        Some(InteractionResult::Success)
+    }
+}
+
+/// The Filter Module tooltip's two lines, jar lang
+/// `message.rftoolsbase.filter_module.header/.gold`.
+const FILTER_HEADER: &str = "This filter module is used in various situations (XNet, storage, builder, crafter, ...). It can make sure the block only accepts certain items";
+const FILTER_GOLD: &str = "Sneak-right click on an inventory to configure based on contents or sneak-right click on a block to add that block to the filter";
+
+/// Sneak-click a chest with the module: read the chest's contents, store them
+/// on the held stack, tell the player the capture line and open the read
+/// view; `None` leaves the click to its normal path (the chest opens).
+fn filter_capture(
+    host: &mut dyn ServerHost,
+    player_id: u128,
+    pos: [i32; 3],
+) -> Option<InteractionResult> {
+    let player = host.player(player_id)?;
+    if player.is_spectator(&*host) == Some(true) {
+        return None;
+    }
+    let level = player.level(&*host)?;
+    let block = level.block(&*host, pos)?;
+    let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
+    if runtime::filter_action(sneaking, block.id(&*host) == CHEST) != FilterAction::Capture {
+        return None;
+    }
+    let entries = chest_entries(host, level, pos);
+    let data = FilterData::new(FilterMode::Whitelist, entries);
+    let (slot, mut stack) = held_filter_stack(host, player)?;
+    if !write_filter(&mut stack, &data) {
+        return None;
+    }
+    player.set_inventory_slot(host, slot, Some(stack)).ok()?;
+    let _ = player.tell(host, Text::literal(data.capture_line()));
+    open_filter_view(host, player_id, &data)?;
+    Some(InteractionResult::Success)
+}
+
+/// The chest at `pos` as captured entries: its saved `Items` list first
+/// (slot order), falling back to the block entity's declared item slots.
+fn chest_entries(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Vec<FilterEntry> {
+    let entity = host.block_entity(level, pos);
+    let mut slots: Vec<(i32, String, u32)> = Vec::new();
+    if let Some(entity) = entity
+        && let Some(saved) = entity.data(host)
+        && let Some(Tag::List(items)) = tag_field(&saved, "Items")
+    {
+        for (index, item) in items.iter().enumerate() {
+            let Tag::Compound(entry) = item else { continue };
+            let (Some(Tag::String(id)), count) =
+                (tag_field(entry, "id"), tag_field(entry, "count"))
+            else {
+                continue;
+            };
+            let count = match count {
+                Some(Tag::Int(count)) => (*count).max(0) as u32,
+                _ => 1,
+            };
+            let slot = match tag_field(entry, "Slot") {
+                Some(Tag::Int(slot)) => *slot,
+                _ => i32::try_from(index).unwrap_or(i32::MAX),
+            };
+            slots.push((slot, id.to_string_lossy(), count));
+        }
+    }
+    if slots.is_empty()
+        && let Some(entity) = entity
+    {
+        for index in 0..27_u32 {
+            if let Ok(Some(stack)) = entity.item_slot(host, index) {
+                slots.push((
+                    i32::try_from(index).unwrap_or(i32::MAX),
+                    stack.item().id(host),
+                    stack.count(),
+                ));
+            }
+        }
+    }
+    slots.sort_by_key(|(slot, _, _)| *slot);
+    let views: Vec<Option<(&str, u32)>> = slots
+        .iter()
+        .map(|(_, id, count)| Some((id.as_str(), *count)))
+        .collect();
+    runtime::capture_filter(&views)
+}
+
+/// The display menu for a captured filter: the mode and entry count as its
+/// title, one count-1 stack per entry (the pin's native menus move nothing
+/// on a click; they reach the mod, and this read view answers none).
+fn open_filter_view(host: &mut dyn ServerHost, player: u128, data: &FilterData) -> Option<i32> {
+    let mut slots: Vec<Option<ItemStack>> = vec![None; FILTER_MENU_SLOTS];
+    for (index, (id, _)) in data.entries.iter().enumerate() {
+        slots[index] = stack_of(&*host, id, 1);
+    }
+    host.open_menu(
+        player,
+        FILTER_MENU_ROWS,
+        Text::literal(data.title()),
+        slots,
+        MenuReplace::CloseFirst,
+    )
+    .ok()
+    .flatten()
+}
+
+/// An item stack of `id` x `count`, or `None` when the game knows no such item.
+fn stack_of(host: &dyn Host, id: &str, count: u32) -> Option<ItemStack> {
+    let key = Identifier::parse(id).ok()?;
+    let key = host.item_key(&key)?;
+    ItemStack::new(key, count)
+}
+
+/// The module stack in the player's selected slot (the click's own stack),
+/// with its slot index, for writing the capture back through the inventory.
+fn held_filter_stack(host: &dyn ServerHost, player: PlayerRef) -> Option<(u32, ItemStack)> {
+    let slot = u32::try_from(player.selected_slot(host)?).ok()?;
+    let stack = player
+        .inventory_slots(host)?
+        .into_iter()
+        .find(|(at, _)| *at == slot)
+        .map(|(_, stack)| stack)?;
+    (stack.item().id(host) == FILTER_MODULE).then_some((slot, stack))
+}
+
+/// Store `data` on a module stack as the `rftoolsbase:filter` component
+/// (`{mode, items: [{id, count}]}`); false when the stack refused the patch.
+fn write_filter(stack: &mut ItemStack, data: &FilterData) -> bool {
+    let items: Vec<Tag> = data
+        .entries
+        .iter()
+        .map(|(id, count)| {
+            Tag::Compound(
+                [
+                    ("id".into(), Tag::String(id.as_str().into())),
+                    (
+                        "count".into(),
+                        Tag::Int(i32::try_from(*count).unwrap_or(i32::MAX)),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+            )
+        })
+        .collect();
+    let value: Compound = [
+        ("mode".into(), Tag::String(data.mode.name().into())),
+        ("items".into(), Tag::List(items)),
+    ]
+    .into_iter()
+    .collect();
+    let patch: Compound = [(COMPONENT_FILTER.into(), Tag::Compound(value))]
+        .into_iter()
+        .collect();
+    stack.apply_components(&patch).is_ok()
+}
+
+/// The filter a module stack carries; a fresh module reads as the whitelist
+/// default with no entries.
+fn filter_from_stack(stack: &ItemStack) -> FilterData {
+    let Some(Tag::Compound(value)) = stack
+        .components()
+        .and_then(|patch| patch.as_nbt().get(&COMPONENT_FILTER.into()))
+    else {
+        return FilterData::default();
+    };
+    let mode = match tag_field(value, "mode") {
+        Some(Tag::String(name)) => FilterMode::from_name(&name.to_string_lossy()),
+        _ => FilterMode::Whitelist,
+    };
+    let mut entries = Vec::new();
+    if let Some(Tag::List(items)) = tag_field(value, "items") {
+        for item in items {
+            let Tag::Compound(entry) = item else { continue };
+            let Some(Tag::String(id)) = tag_field(entry, "id") else {
+                continue;
+            };
+            let count = match tag_field(entry, "count") {
+                Some(Tag::Int(count)) => (*count).max(0) as u32,
+                _ => 1,
+            };
+            entries.push((id.to_string_lossy(), count));
+        }
+    }
+    FilterData::new(mode, entries)
+}
+
+/// One field of a saved compound, by its Java key (the lookup `read_int` uses).
+fn tag_field<'a>(compound: &'a Compound, name: &str) -> Option<&'a Tag> {
+    let units: Vec<u16> = name.encode_utf16().collect();
+    compound
+        .iter()
+        .find(|(key, _)| key.0 == units)
+        .map(|(_, value)| value)
 }
 
 /// Turn the machine at `pos` one quarter turn, when the wrench's rules say so
@@ -708,12 +965,16 @@ impl Hooks for Mod {
         r.item_part(item, MachineItem);
         let wrench = r.item_key(SMARTWRENCH);
         r.item_part(wrench, SmartWrenchItem);
+        let filter = r.item_key(FILTER_MODULE);
+        r.item_part(filter, FilterItem);
     }
 
-    /// Register `rftoolsbase:infused`, the item component the machine's level travels in. The
-    /// content is refused at load when this id is unknown, so it must be pushed here.
+    /// Register `rftoolsbase:infused`, the item component the machine's level travels in, and
+    /// `rftoolsbase:filter`, the component a captured filter travels in. The content is refused
+    /// at load when an id is unknown, so both must be pushed here.
     fn component_types(&self, _context: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
         event.types.push(COMPONENT_INFUSED.to_owned());
+        event.types.push(COMPONENT_FILTER.to_owned());
     }
 
     /// `/rftoolsbase info|energy|infused|level|held`: the harness controls.

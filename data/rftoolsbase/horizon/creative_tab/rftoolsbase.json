@@ -8,7 +8,8 @@
     "rftoolsbase:information_screen",
     "rftoolsbase:infused_diamond",
     "rftoolsbase:infused_enderpearl",
-    "rftoolsbase:smartwrench"
+    "rftoolsbase:smartwrench",
+    "rftoolsbase:filter_module"
   ],
   "title": "itemGroup.rftoolsbase"
 }

@@ -121,3 +121,29 @@ recipe), `filter_module`, `crafting_card`, `tablet`, `tablet_filled`,
 
 - One more item: `rftoolsbase:smartwrench` (normal mode only).
 - One more recipe and advancement; creative tab extended.
+
+## Slice 4 (0.2.5, pin `11cd443`): the Filter Module (capture + read view)
+
+Carried from the same jar, byte for byte: the `filter_module` item model
+(`item/generated`, texture `item/filtermodule`) and its recipe advancement.
+Written for 26.3, following the slice-1 patterns: the item definition
+(`stick` template), the recipe in 26.3 ingredient form (` h `/`rir`/` p `,
+`#c:ingots/iron` ×1 + hopper ×1 + paper ×1 + redstone ×2 — the iron tag was
+already declared), the creative-tab entry and the lang lines (name + header /
+gold / info, from the jar). The model's texture is the jar's
+`filtermodule.png` (304 B).
+
+Behaviour (minimum, gate in `notes.md`): a sneak right-click on a vanilla
+chest captures its distinct contents into the held module's
+`rftoolsbase:filter` component (mode whitelist, merged counts) and opens a
+read view titled `Mode: Whitelist (N entries)`; a plain use reopens that
+view from the component. The editable GUI (mode toggle, tags, NBT/damage
+matching), sneak-clicking a block to add it, and inventories other than a
+chest are not carried — recorded in `notes.md`, not faked.
+
+Not carried: `crafting_card` (census only this slice; next slice), `tablet`,
+`tablet_filled`, `manual`, `smartwrench_select` — each recorded with its jar
+evidence and pin surface in `notes.md`.
+
+- One more item: `rftoolsbase:filter_module`.
+- One more recipe and advancement; creative tab extended.

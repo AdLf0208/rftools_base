@@ -182,6 +182,142 @@ pub fn wrench_action(sneaking: bool, target_is_machine: bool) -> WrenchAction {
     }
 }
 
+/// The Filter Module's display menu: three rows of nine, the chest-menu shape
+/// the read view opens with.
+pub const FILTER_MENU_ROWS: u8 = 3;
+/// The display slots in that menu.
+pub const FILTER_MENU_SLOTS: usize = 27;
+
+/// How a captured filter set is read by the machines that consume it (jar
+/// patchouli `tools/filtermodule`: whitelist or blacklist, optionally with
+/// tag/NBT/damage matching — matching is not part of this slice).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FilterMode {
+    /// Only the entered items pass (the jar's capture default).
+    #[default]
+    Whitelist,
+    /// The entered items are refused.
+    Blacklist,
+}
+
+impl FilterMode {
+    /// The mode's display name, as the jar lang `message.rftoolsbase.filter_module.info`
+    /// (`Mode: `) prefixes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Whitelist => "Whitelist",
+            Self::Blacklist => "Blacklist",
+        }
+    }
+
+    /// The mode a stored name reads back; an unknown name is the whitelist
+    /// default, never a blacklist a player did not choose.
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "Blacklist" => Self::Blacklist,
+            _ => Self::Whitelist,
+        }
+    }
+}
+
+/// What one click with the Filter Module does before the block's own use
+/// (jar patchouli `tools/filtermodule` + lang `.gold`): a sneak click on an
+/// inventory captures its contents; every other click falls through (a plain
+/// click opens the read view through the item's use).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterAction {
+    /// Capture the clicked inventory's contents into the held module.
+    Capture,
+    /// The module has nothing to do with this click.
+    NoEffect,
+}
+
+/// The module's decision for one block click: only a sneak click on the
+/// chest this slice reads captures; sneak-clicking any other block (upstream
+/// adds that block) is recorded as a gap, not faked.
+#[must_use]
+pub const fn filter_action(sneaking: bool, target_is_chest: bool) -> FilterAction {
+    match (sneaking, target_is_chest) {
+        (true, true) => FilterAction::Capture,
+        _ => FilterAction::NoEffect,
+    }
+}
+
+/// One captured filter entry: an item id and how many of it the source
+/// inventory held in total.
+pub type FilterEntry = (String, u32);
+
+/// Capture an inventory's slots into filter entries: distinct item ids in
+/// first-seen order with their counts merged, empty/air/zero slots skipped,
+/// capped at [`FILTER_MENU_SLOTS`] distinct entries (the display size).
+#[must_use]
+pub fn capture_filter(slots: &[Option<(&str, u32)>]) -> Vec<FilterEntry> {
+    let mut entries: Vec<FilterEntry> = Vec::new();
+    for slot in slots {
+        let Some((id, count)) = slot else { continue };
+        if id.is_empty() || *id == "minecraft:air" || *count == 0 {
+            continue;
+        }
+        if let Some((_, total)) = entries.iter_mut().find(|(seen, _)| seen == id) {
+            *total += *count;
+        } else if entries.len() < FILTER_MENU_SLOTS {
+            entries.push(((*id).to_owned(), *count));
+        }
+    }
+    entries
+}
+
+/// What a Filter Module item carries: its mode and its captured entries
+/// (jar `FilterModuleData`, reduced to the id set this slice captures).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FilterData {
+    /// Whitelist or blacklist.
+    pub mode: FilterMode,
+    /// The captured entries, first-seen order.
+    pub entries: Vec<FilterEntry>,
+}
+
+impl FilterData {
+    /// A module in `mode` holding `entries`.
+    #[must_use]
+    pub fn new(mode: FilterMode, entries: Vec<FilterEntry>) -> Self {
+        Self { mode, entries }
+    }
+
+    /// The read view's title: the jar's `Mode: ` line with the entry count.
+    #[must_use]
+    pub fn title(&self) -> String {
+        let noun = if self.entries.len() == 1 {
+            "entry"
+        } else {
+            "entries"
+        };
+        format!(
+            "Mode: {} ({} {})",
+            self.mode.name(),
+            self.entries.len(),
+            noun
+        )
+    }
+
+    /// The line the capture tells the player, with every merged count.
+    #[must_use]
+    pub fn capture_line(&self) -> String {
+        if self.entries.is_empty() {
+            return format!("Filter captured Mode: {}: nothing", self.mode.name());
+        }
+        let list = self
+            .entries
+            .iter()
+            .map(|(id, count)| format!("{id} x{count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("Filter captured Mode: {}: {list}", self.mode.name())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,5 +524,89 @@ mod tests {
     fn a_wrench_on_anything_else_does_nothing() {
         assert_eq!(wrench_action(false, false), WrenchAction::NoEffect);
         assert_eq!(wrench_action(true, false), WrenchAction::NoEffect);
+    }
+
+    #[test]
+    fn a_sneak_click_on_a_chest_captures_and_other_clicks_do_not() {
+        // Jar patchouli `tools/filtermodule`: sneak right-click on an inventory
+        // adds its contents to the filter; a plain click is the GUI open.
+        assert_eq!(filter_action(true, true), FilterAction::Capture);
+        assert_eq!(filter_action(true, false), FilterAction::NoEffect);
+        assert_eq!(filter_action(false, true), FilterAction::NoEffect);
+        assert_eq!(filter_action(false, false), FilterAction::NoEffect);
+    }
+
+    #[test]
+    fn capture_merges_duplicate_stacks_in_first_seen_order() {
+        let slots: [Option<(&str, u32)>; 7] = [
+            Some(("minecraft:diamond", 3)),
+            Some(("minecraft:emerald", 5)),
+            Some(("minecraft:diamond", 2)),
+            None,
+            Some(("minecraft:air", 4)),
+            Some(("", 1)),
+            Some(("minecraft:stone", 0)),
+        ];
+        assert_eq!(
+            capture_filter(&slots),
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ]
+        );
+    }
+
+    #[test]
+    fn capture_caps_the_distinct_entries_at_the_menu_size() {
+        const NAMES: [&str; 30] = [
+            "i0", "i1", "i2", "i3", "i4", "i5", "i6", "i7", "i8", "i9", "i10", "i11", "i12", "i13",
+            "i14", "i15", "i16", "i17", "i18", "i19", "i20", "i21", "i22", "i23", "i24", "i25",
+            "i26", "i27", "i28", "i29",
+        ];
+        let slots: Vec<Option<(&str, u32)>> = NAMES.iter().map(|name| Some((*name, 1))).collect();
+        let captured = capture_filter(&slots);
+        assert_eq!(captured.len(), FILTER_MENU_SLOTS);
+        assert_eq!(captured[0], ("i0".to_owned(), 1));
+        assert_eq!(captured[FILTER_MENU_SLOTS - 1], ("i26".to_owned(), 1));
+    }
+
+    #[test]
+    fn the_filter_title_names_the_mode_and_the_entry_count() {
+        let data = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ],
+        );
+        assert_eq!(data.title(), "Mode: Whitelist (2 entries)");
+        assert_eq!(FilterData::default().title(), "Mode: Whitelist (0 entries)");
+        let one = FilterData::new(
+            FilterMode::Blacklist,
+            vec![("minecraft:stone".to_owned(), 1)],
+        );
+        assert_eq!(one.title(), "Mode: Blacklist (1 entry)");
+        assert_eq!(FilterMode::from_name("Blacklist"), FilterMode::Blacklist);
+        assert_eq!(FilterMode::from_name("nonsense"), FilterMode::Whitelist);
+        assert_eq!(FilterMode::Whitelist.name(), "Whitelist");
+    }
+
+    #[test]
+    fn the_capture_line_lists_the_merged_contents() {
+        let data = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ],
+        );
+        assert_eq!(
+            data.capture_line(),
+            "Filter captured Mode: Whitelist: minecraft:diamond x5, minecraft:emerald x5"
+        );
+        assert_eq!(
+            FilterData::default().capture_line(),
+            "Filter captured Mode: Whitelist: nothing"
+        );
     }
 }

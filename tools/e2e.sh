@@ -45,9 +45,18 @@
 #     it on the phase-A machine_infuser turns its facing one quarter turn while
 #     every /rftoolsbase info number stays exact and the wrench stays held; the
 #     same right-click on the stone floor changes nothing (no-effect control)
+#  M  rftoolsbase:filter_module crafts ( h /rir/ p : 1 hopper, 1 iron ingot,
+#     1 paper, 2 redstone): result x1 parsed, ingredients consumed; a chest
+#     with known contents (diamond x3+x2, emerald x5) is read back plain, then
+#     a sneak right-click with the module captures it: the screen title parses
+#     exactly 'Mode: Whitelist (2 entries)' with the two distinct ids in
+#     slots 0-1, the capture line merges the counts (diamond x5, emerald x5),
+#     a plain use reopens the same read view from the module, the chest is
+#     unchanged, and an empty-hand sneak click changes neither the module's
+#     stored filter nor the chest (no-effect control)
 #
-# SELFTEST=1 flips L's assertion (it requires the smartwrench pattern to craft
-# nothing), proving the new-family leg can fail.
+# SELFTEST=1 flips M's assertion (it requires the filter_module pattern to
+# craft nothing), proving the new-family leg can fail.
 set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFB_DEBUG:-}" ] || set -x
@@ -331,6 +340,15 @@ open_table() { # x y z
     ctl wait 6 >/dev/null
     local grid
     grid=$(ctl screen | jq '[.slots[]? | select(.slot >= 100)] | length')
+    if [ "$grid" != 10 ]; then
+        # One retry: a table click occasionally lands before the menu registers
+        # under load (measured once at phase L in a SELFTEST run).
+        echo "  (crafting table grid not open yet ($grid slots); clicking once more)"
+        ctl interact "$1" "$2" "$3" >/dev/null || fail "the crafting table did not take the retry click"
+        ctl wait-for screen container --timeout 10 >/dev/null 2>&1 || true
+        ctl wait 3 >/dev/null
+        grid=$(ctl screen | jq '[.slots[]? | select(.slot >= 100)] | length')
+    fi
     [ "$grid" = 10 ] || fail "the crafting table did not open its grid ($grid grid slots)"
 }
 
@@ -533,10 +551,6 @@ place_one minecraft:lapis_lazuli 104
 place_one minecraft:lapis_lazuli 106
 wrench_result=$(craft_result)
 echo "  smartwrench pattern -> '$wrench_result'"
-if [ "$SELFTEST" = 1 ]; then
-    echo "(selftest: asserting the smartwrench pattern crafts nothing)"
-    [ "$wrench_result" = "empty" ] || fail "SELFTEST: the smartwrench pattern crafted $wrench_result, so the assertion is alive"
-fi
 [ "$wrench_result" = "rftoolsbase:smartwrench x1" ] \
     || fail "the smartwrench recipe did not craft (got '$wrench_result'; grid $(grid_items))"
 take_result
@@ -604,4 +618,189 @@ info "$SX" 101 0
 [ "$(count_item rftoolsbase:smartwrench)" -eq 1 ] || fail "the smartwrench left the hand on the stone use ($(count_item rftoolsbase:smartwrench))"
 echo "  stone control done: machine numbers+facing unchanged exact, wrench=$(count_item rftoolsbase:smartwrench)"
 
-echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing"
+echo "== M: filter_module crafts ( h /rir/ p ), captures a known chest, empty hand does nothing =="
+give_set minecraft:hopper 1 minecraft:iron_ingot 1 minecraft:paper 1 minecraft:redstone 2
+open_table "$SX" 101 12
+place_one minecraft:hopper 101
+place_one minecraft:redstone 103
+place_one minecraft:iron_ingot 104
+place_one minecraft:redstone 105
+place_one minecraft:paper 107
+filter_result=$(craft_result)
+echo "  filter_module pattern -> '$filter_result'"
+if [ "$SELFTEST" = 1 ]; then
+    echo "(selftest: asserting the filter_module pattern crafts nothing)"
+    [ "$filter_result" = "empty" ] || fail "SELFTEST: the filter_module pattern crafted $filter_result, so the assertion is alive"
+fi
+[ "$filter_result" = "rftoolsbase:filter_module x1" ] \
+    || fail "the filter_module recipe did not craft (got '$filter_result'; grid $(grid_items))"
+take_result
+[ "$(count_item rftoolsbase:filter_module)" -eq 1 ] || fail "the crafted filter_module is not in the inventory ($(count_item rftoolsbase:filter_module))"
+for spent in minecraft:hopper minecraft:iron_ingot minecraft:paper minecraft:redstone; do
+    [ "$(count_item "$spent")" -eq 0 ] || fail "$spent was not consumed ($(count_item "$spent") left)"
+done
+[ "$(grid_items)" = "[]" ] || fail "the grid was not emptied: $(grid_items)"
+echo "  filter done: filter_module=$(count_item rftoolsbase:filter_module), hopper=$(count_item minecraft:hopper), iron=$(count_item minecraft:iron_ingot), paper=$(count_item minecraft:paper), redstone=$(count_item minecraft:redstone)"
+ctl close >/dev/null 2>&1 || true
+ctl wait 3 >/dev/null
+FILTER_SLOT=$(ctl inventory | jq -r '[.hotbar[] | select(.item == "rftoolsbase:filter_module")][0].slot')
+[ -n "$FILTER_SLOT" ] && [ "$FILTER_SLOT" != null ] \
+    || fail "the crafted filter_module is not in the hotbar: $(ctl inventory | jq -c '{hotbar,main}')"
+# The known chest: diamond x3, emerald x5, then diamond x2 more in the next slot.
+# It stands at z=-13, inside the arena floor (z -14..14): at z=-16 the player
+# teleported beside it fell past it (measured: the chest never opened).
+CHEST_Z=-13
+ctl command "execute in minecraft:the_end run fill $SX 100 $CHEST_Z $SX 100 $CHEST_Z minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run fill $SX 101 $CHEST_Z $SX 102 $CHEST_Z minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+ctl setblock "$SX" 101 "$CHEST_Z" minecraft:chest >/dev/null || fail "the chest did not place"
+ctl wait 4 >/dev/null
+[ "$(block_name "$SX" 101 "$CHEST_Z")" = "minecraft:chest" ] \
+    || fail "the block at the chest cell is '$(block_name "$SX" 101 "$CHEST_Z")', not a chest"
+ctl container "$SX" 101 "$CHEST_Z" minecraft:diamond 3 >/dev/null || fail "filling the chest with diamonds failed"
+ctl container "$SX" 101 "$CHEST_Z" minecraft:emerald 5 >/dev/null || fail "filling the chest with emeralds failed"
+ctl container "$SX" 101 "$CHEST_Z" minecraft:diamond 2 >/dev/null || fail "filling the chest with the second diamonds failed"
+ctl wait 6 >/dev/null
+# Container slots read back as 300+ in the screen JSON (the chest's own slots
+# are 300..326; the player's inventory slots are <36) — measured on the plain
+# read, and the shape rftoolsstorage's tablet legs parse.
+chest_filled() { ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]'; }
+screen_title() { jq -r 'if (.title | type) == "string" then .title else [.title[]?.text] | join("") end'; }
+# The plain chest read runs empty-handed: with the module held, a plain click
+# is the module's own use and opens nothing here (measured: the screen stayed
+# `playing`). The capture click below is the one that holds the module.
+EMPTY_SLOT=$(ctl inventory | jq -r '[.hotbar[] | select(.item == null) | .slot] | first // ""')
+[ -n "$EMPTY_SLOT" ] && [ "$EMPTY_SLOT" != null ] \
+    || fail "no empty hotbar slot for the plain chest read: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((EMPTY_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+echo "  plain chest read held slot: $((EMPTY_SLOT + 1)) (empty hand)"
+ctl command "execute in minecraft:the_end run tp @s $((SX - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+# Chest clicks use the west face (the side the player stands on): the chest's
+# shape is 14/16 high, so an `up`-face aim ray hits its west face first and
+# `ctl interact` refuses the click (measured: the first M run failed there).
+chest_reply=$(ctl interact "$SX" 101 "$CHEST_Z" west 2>&1) || fail "the plain chest read click failed: $chest_reply"
+echo "  chest read interact reply: $(tr -d '\n' <<<"$chest_reply" | cut -c1-600)"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the chest did not open a menu on the plain read (screen=$(ctl state | jq -r '.screen // ""'), player $(ctl state | jq -c '.player.position'))"
+ctl wait 3 >/dev/null
+echo "  chest plain read screen: $(ctl screen | jq -c '{screen: .screen, title: .title, filled: [.slots[]? | select(.item != null) | {slot, item, count}]}')"
+CHEST_BEFORE=$(chest_filled)
+echo "  chest contents before capture (parsed): $CHEST_BEFORE"
+[ "$CHEST_BEFORE" = '[{"slot":300,"item":"minecraft:diamond","count":3},{"slot":301,"item":"minecraft:emerald","count":5},{"slot":302,"item":"minecraft:diamond","count":2}]' ] \
+    || fail "the chest does not hold the known contents before capture: $CHEST_BEFORE"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+# The module before any capture: no filter component yet.
+FILTER_BEFORE=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry before capture (parsed): $FILTER_BEFORE"
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+# Sneak is HELD across the click: interact --sneak alone reads as not sneaking
+# at on_item_use_first (measured in enderstorage/framedblocks).
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held: $(ctl state | jq -c '.player')"
+ctl interact "$SX" 101 "$CHEST_Z" west >/dev/null || fail "the sneak capture click on the chest failed"
+ctl wait 6 >/dev/null
+ctl key shift up >/dev/null
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the capture click opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+CAPTURE_SCREEN=$(ctl screen)
+CAPTURE_TITLE=$(screen_title <<<"$CAPTURE_SCREEN")
+CAPTURE_FILLED=$(jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]' <<<"$CAPTURE_SCREEN")
+echo "  capture screen: $(jq -c '{screen: .screen, title: .title}' <<<"$CAPTURE_SCREEN")"
+echo "  parsed capture title: '$CAPTURE_TITLE'"
+echo "  parsed capture slots: $CAPTURE_FILLED"
+[ "$CAPTURE_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the capture screen title is '$CAPTURE_TITLE', expected 'Mode: Whitelist (2 entries)'"
+[ "$CAPTURE_FILLED" = '[{"slot":300,"item":"minecraft:diamond","count":1},{"slot":301,"item":"minecraft:emerald","count":1}]' ] \
+    || fail "the capture screen slots are $CAPTURE_FILLED, expected the two distinct ids count-1"
+SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-screen.png"
+ctl screenshot "$SHOT" >/dev/null 2>&1 || echo "  (screenshot refused: $SHOT)"
+echo "  capture screenshot: $SHOT"
+CAPTURE_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -m1 "Filter captured" || true)
+echo "  parsed capture line: '$CAPTURE_LINE'"
+[ "$CAPTURE_LINE" = "Filter captured Mode: Whitelist: minecraft:diamond x5, minecraft:emerald x5" ] \
+    || fail "the capture line is '$CAPTURE_LINE'"
+FILTER_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after capture (parsed): $FILTER_AFTER"
+case "$FILTER_AFTER" in
+    *minecraft:diamond*) ;;
+    *) fail "the held filter_module carries no captured diamond entry: $FILTER_AFTER" ;;
+esac
+[ "$(count_item rftoolsbase:filter_module)" -eq 1 ] || fail "the filter_module left the hand on capture ($(count_item rftoolsbase:filter_module))"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "== M read-back: a plain use reopens the captured view; the chest is unchanged =="
+# Stand beside the stone floor cell first (the capture left the player at the
+# chest, 13 blocks away — an out-of-reach click, measured).
+ctl command "execute in minecraft:the_end run tp @s $X0.5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$X0" 100 0 up >/dev/null || fail "the plain filter use on the stone floor failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the plain filter use opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+READ_TITLE=$(ctl screen | screen_title)
+READ_FILLED=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed read-back title: '$READ_TITLE' slots: $READ_FILLED"
+[ "$READ_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the plain-use read-back title is '$READ_TITLE'"
+[ "$READ_FILLED" = '[{"slot":300,"item":"minecraft:diamond","count":1},{"slot":301,"item":"minecraft:emerald","count":1}]' ] \
+    || fail "the plain-use read-back slots are $READ_FILLED"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((SX - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$SX" 101 "$CHEST_Z" west >/dev/null || fail "the chest re-read click failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the chest did not reopen after capture (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+CHEST_AFTER=$(chest_filled)
+echo "  chest contents after capture (parsed): $CHEST_AFTER"
+[ "$CHEST_AFTER" = "$CHEST_BEFORE" ] \
+    || fail "the capture changed the chest: before $CHEST_BEFORE, after $CHEST_AFTER"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "== M control: an empty-hand sneak click captures nothing =="
+EMPTY_ITEM=$(ctl inventory | jq -r --argjson s "$EMPTY_SLOT" '[.hotbar[] | select(.slot == $s) | (.item // "empty")] | first // "empty"')
+echo "  hotbar slot $((EMPTY_SLOT + 1)) item: '$EMPTY_ITEM'"
+[ "$EMPTY_ITEM" = "empty" ] || fail "hotbar slot $((EMPTY_SLOT + 1)) is not empty, so the empty-hand control cannot run"
+ctl select $((EMPTY_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((SX - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (control)"
+ctl interact "$SX" 101 "$CHEST_Z" west >/dev/null || fail "the empty-hand sneak click on the chest failed"
+ctl wait 6 >/dev/null
+ctl key shift up >/dev/null
+ctl wait 8 >/dev/null
+CONTROL_TITLE=$(ctl screen | screen_title)
+echo "  control screen title: '$CONTROL_TITLE' (screen: $(ctl screen | jq -r '.screen // empty'))"
+case "$CONTROL_TITLE" in
+    "Mode: Whitelist (2 entries)") fail "the empty-hand sneak click opened the filter view" ;;
+    *) echo "  control parsed: no filter screen" ;;
+esac
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+FILTER_CONTROL=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after control (parsed): $FILTER_CONTROL"
+[ "$FILTER_CONTROL" = "$FILTER_AFTER" ] \
+    || fail "the empty-hand sneak click changed the stored filter: before $FILTER_AFTER, after $FILTER_CONTROL"
+ctl interact "$SX" 101 "$CHEST_Z" west >/dev/null || fail "the chest re-read after the control failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the chest did not reopen after the control (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+CHEST_CONTROL=$(chest_filled)
+echo "  chest contents after control (parsed): $CHEST_CONTROL"
+[ "$CHEST_CONTROL" = "$CHEST_BEFORE" ] \
+    || fail "the empty-hand sneak click changed the chest: before $CHEST_BEFORE, after $CHEST_CONTROL"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "  capture done: mode+contents read back exact, chest unchanged, empty-hand control unchanged exact"
+
+echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest"
