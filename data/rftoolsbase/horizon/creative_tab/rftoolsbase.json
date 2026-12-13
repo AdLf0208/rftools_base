@@ -7,7 +7,8 @@
     "rftoolsbase:dimensionalshard",
     "rftoolsbase:information_screen",
     "rftoolsbase:infused_diamond",
-    "rftoolsbase:infused_enderpearl"
+    "rftoolsbase:infused_enderpearl",
+    "rftoolsbase:smartwrench"
   ],
   "title": "itemGroup.rftoolsbase"
 }

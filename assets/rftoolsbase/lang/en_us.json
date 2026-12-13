@@ -10,5 +10,10 @@
   "item.rftoolsbase.machine_frame": "Machine Frame",
   "itemGroup.rftoolsbase": "RFTools Base",
   "message.rftoolsbase.machine_infuser.gold": "Infusing bonus: reduced power consumption",
-  "message.rftoolsbase.machine_infuser.header": "With this machine you can improve most other machines in RFTools in various ways. This needs dimensional shards"
+  "message.rftoolsbase.machine_infuser.header": "With this machine you can improve most other machines in RFTools in various ways. This needs dimensional shards",
+  "item.rftoolsbase.smartwrench": "Smart Wrench",
+  "message.rftoolsbase.smartwrench.header": "General Smart Wrench. Right-click on air to change mode",
+  "message.rftoolsbase.smartwrench.gold": "Use as a normal wrench: sneak-right-click to pick up and right-click to rotate",
+  "message.rftoolsbase.smartwrench.info1": "Mode: ",
+  "message.rftoolsbase.smartwrench.info2": "Block: "
 }

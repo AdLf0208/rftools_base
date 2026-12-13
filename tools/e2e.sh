@@ -40,9 +40,14 @@
 #  K  rftoolsbase:information_screen crafts (---/rAr: 3 glass panes, 2 redstone,
 #     1 machine_base), is placed from its item, and reads back with the exact
 #     id and a horizontal facing state; the empty cell beside it reads air
+#  L  rftoolsbase:smartwrench crafts (  i/ l /l  : 1 iron ingot + 2 lapis =
+#     #c:dyes/blue): result x1 parsed, ingredients consumed; a right-click with
+#     it on the phase-A machine_infuser turns its facing one quarter turn while
+#     every /rftoolsbase info number stays exact and the wrench stays held; the
+#     same right-click on the stone floor changes nothing (no-effect control)
 #
-# SELFTEST=1 flips I's assertion (it requires the infused_diamond pattern to
-# craft nothing), proving the new-family leg can fail.
+# SELFTEST=1 flips L's assertion (it requires the smartwrench pattern to craft
+# nothing), proving the new-family leg can fail.
 set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFB_DEBUG:-}" ] || set -x
@@ -417,10 +422,6 @@ place_one "$SHARD_ITEM" 107
 place_one "$SHARD_ITEM" 108
 diamond_result=$(craft_result)
 echo "  infused_diamond pattern -> '$diamond_result'"
-if [ "$SELFTEST" = 1 ]; then
-    echo "(selftest: asserting the infused_diamond pattern crafts nothing)"
-    [ "$diamond_result" = "empty" ] || fail "SELFTEST: the infused_diamond pattern crafted $diamond_result, so the assertion is alive"
-fi
 [ "$diamond_result" = "rftoolsbase:infused_diamond x1" ] \
     || fail "the infused_diamond recipe did not craft (got '$diamond_result'; grid $(grid_items))"
 take_result
@@ -524,4 +525,83 @@ echo "  neighbouring cell read back: $AIR_JSON"
 ctl command "gamemode creative @s" >/dev/null
 ctl wait 3 >/dev/null
 
-echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air"
+echo "== L: smartwrench crafts (  i/ l /l  ), rotates the machine, stone is untouched =="
+give_set minecraft:iron_ingot 1 minecraft:lapis_lazuli 2
+open_table "$SX" 101 12
+place_one minecraft:iron_ingot 102
+place_one minecraft:lapis_lazuli 104
+place_one minecraft:lapis_lazuli 106
+wrench_result=$(craft_result)
+echo "  smartwrench pattern -> '$wrench_result'"
+if [ "$SELFTEST" = 1 ]; then
+    echo "(selftest: asserting the smartwrench pattern crafts nothing)"
+    [ "$wrench_result" = "empty" ] || fail "SELFTEST: the smartwrench pattern crafted $wrench_result, so the assertion is alive"
+fi
+[ "$wrench_result" = "rftoolsbase:smartwrench x1" ] \
+    || fail "the smartwrench recipe did not craft (got '$wrench_result'; grid $(grid_items))"
+take_result
+[ "$(count_item rftoolsbase:smartwrench)" -eq 1 ] || fail "the crafted smartwrench is not in the inventory ($(count_item rftoolsbase:smartwrench))"
+[ "$(count_item minecraft:iron_ingot)" -eq 0 ] || fail "the iron ingot was not consumed"
+[ "$(count_item minecraft:lapis_lazuli)" -eq 0 ] || fail "the 2 lapis lazuli were not consumed ($(count_item minecraft:lapis_lazuli) left)"
+[ "$(grid_items)" = "[]" ] || fail "the grid was not emptied: $(grid_items)"
+echo "  wrench done: smartwrench=$(count_item rftoolsbase:smartwrench), iron=$(count_item minecraft:iron_ingot), lapis=$(count_item minecraft:lapis_lazuli)"
+ctl close >/dev/null 2>&1 || true
+ctl wait 3 >/dev/null
+WRENCH_SLOT=$(ctl inventory | jq -r '[.hotbar[] | select(.item == "rftoolsbase:smartwrench")][0].slot')
+[ -n "$WRENCH_SLOT" ] && [ "$WRENCH_SLOT" != null ] \
+    || fail "the crafted smartwrench is not in the hotbar: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((WRENCH_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+# The phase-A machine's parsed numbers before the wrench touches it.
+info "$SX" 101 0
+B_ENERGY=$ENERGY; B_INFUSING=$INFUSING; B_BLOCK=$BLOCK_INFUSED
+B_SHARD_COUNT=$SHARD_COUNT; B_TARGET_COUNT=$TARGET_COUNT; B_TARGET_LEVEL=$TARGET_LEVEL
+BEFORE_JSON=$(ctl block "$SX" 101 0)
+BEFORE_STATE=$(jq -r '.state // empty' <<<"$BEFORE_JSON")
+BEFORE_FACING=$(jq -r '(.state // "" | capture("facing=(?<f>[a-z]+)")?.f) // empty' <<<"$BEFORE_JSON")
+case "$BEFORE_FACING" in
+    north) EXPECT_FACING=east ;;
+    east) EXPECT_FACING=south ;;
+    south) EXPECT_FACING=west ;;
+    west) EXPECT_FACING=north ;;
+    *) fail "the machine at $SX,101,0 has no horizontal facing before the wrench use: $BEFORE_JSON" ;;
+esac
+echo "  before wrench: state '$BEFORE_STATE' (energy=$B_ENERGY infusing=$B_INFUSING block=$B_BLOCK shard=$B_SHARD_COUNT target=$B_TARGET_COUNT@$B_TARGET_LEVEL)"
+ctl command "execute in minecraft:the_end run tp @s $((SX - 2)).5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$SX" 101 0 up >/dev/null || fail "the wrench right-click on the machine failed"
+ctl wait 8 >/dev/null
+AFTER_JSON=$(ctl block "$SX" 101 0)
+AFTER_STATE=$(jq -r '.state // empty' <<<"$AFTER_JSON")
+AFTER_FACING=$(jq -r '(.state // "" | capture("facing=(?<f>[a-z]+)")?.f) // empty' <<<"$AFTER_JSON")
+echo "  after wrench on machine: state '$AFTER_STATE' (expected facing=$EXPECT_FACING)"
+[ "$(jq -r '.name // .block // empty' <<<"$AFTER_JSON")" = "$BLOCK" ] \
+    || fail "the machine block changed id under the wrench: $AFTER_JSON"
+[ "$AFTER_FACING" = "$EXPECT_FACING" ] \
+    || fail "the wrench did not turn the machine $BEFORE_FACING -> $EXPECT_FACING (state '$AFTER_STATE')"
+[ "$AFTER_STATE" = "rftoolsbase:machine_infuser[facing=$EXPECT_FACING]" ] \
+    || fail "the machine's parsed state is not the exact rotated state: '$AFTER_STATE'"
+info "$SX" 101 0
+[ "$ENERGY" = "$B_ENERGY" ] && [ "$INFUSING" = "$B_INFUSING" ] && [ "$BLOCK_INFUSED" = "$B_BLOCK" ] \
+    && [ "$SHARD_COUNT" = "$B_SHARD_COUNT" ] && [ "$TARGET_COUNT" = "$B_TARGET_COUNT" ] && [ "$TARGET_LEVEL" = "$B_TARGET_LEVEL" ] \
+    || fail "the wrench changed the machine's numbers: energy $B_ENERGY->$ENERGY infusing $B_INFUSING->$INFUSING block $B_BLOCK->$BLOCK_INFUSED shard $B_SHARD_COUNT->$SHARD_COUNT target $B_TARGET_COUNT@$B_TARGET_LEVEL->$TARGET_COUNT@$TARGET_LEVEL"
+[ "$(count_item rftoolsbase:smartwrench)" -eq 1 ] || fail "the smartwrench left the hand on the machine use ($(count_item rftoolsbase:smartwrench))"
+echo "  machine after wrench: facing $AFTER_FACING, numbers unchanged exact, wrench=$(count_item rftoolsbase:smartwrench)"
+echo "== L control: the same wrench right-click on the stone floor does nothing =="
+ctl interact "$X0" 100 0 up >/dev/null || fail "the wrench right-click on the stone floor failed"
+ctl wait 8 >/dev/null
+[ "$(block_name "$X0" 100 0)" = "minecraft:stone" ] \
+    || fail "the stone floor changed under the wrench (got '$(block_name "$X0" 100 0)')"
+STILL_JSON=$(ctl block "$SX" 101 0)
+STILL_STATE=$(jq -r '.state // empty' <<<"$STILL_JSON")
+echo "  stone use: floor still minecraft:stone, machine state '$STILL_STATE'"
+[ "$STILL_STATE" = "$AFTER_STATE" ] \
+    || fail "the stone use turned the machine: '$AFTER_STATE' -> '$STILL_STATE'"
+info "$SX" 101 0
+[ "$ENERGY" = "$B_ENERGY" ] && [ "$INFUSING" = "$B_INFUSING" ] && [ "$BLOCK_INFUSED" = "$B_BLOCK" ] \
+    && [ "$SHARD_COUNT" = "$B_SHARD_COUNT" ] && [ "$TARGET_COUNT" = "$B_TARGET_COUNT" ] && [ "$TARGET_LEVEL" = "$B_TARGET_LEVEL" ] \
+    || fail "the stone use changed the machine's numbers: energy $B_ENERGY->$ENERGY infusing $B_INFUSING->$INFUSING block $B_BLOCK->$BLOCK_INFUSED shard $B_SHARD_COUNT->$SHARD_COUNT target $B_TARGET_COUNT@$B_TARGET_LEVEL->$TARGET_COUNT@$TARGET_LEVEL"
+[ "$(count_item rftoolsbase:smartwrench)" -eq 1 ] || fail "the smartwrench left the hand on the stone use ($(count_item rftoolsbase:smartwrench))"
+echo "  stone control done: machine numbers+facing unchanged exact, wrench=$(count_item rftoolsbase:smartwrench)"
+
+echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing"

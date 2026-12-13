@@ -103,3 +103,21 @@ block is the carried panel only. Recorded in `notes.md` as
   (plain crafting materials in the jar — no data component).
 - Three more recipes and advancements, one more loot table, two more
   convention tags; creative tab and pickaxe tag extended.
+
+## Slice 3 (0.2.4, pin `11cd443`): the Smart Wrench (normal mode)
+
+Carried from the same jar, byte for byte: the `smartwrench` item model
+(`item/handheld`, texture `item/smartwrenchitem`) and its recipe advancement.
+Written for 26.3, following the slice-1 patterns: the item definition
+(`stick` template), the recipe in 26.3 ingredient form (`  i`/` l `/`l  `,
+`#c:ingots/iron` ×1 + `#c:dyes/blue` ×2 — both convention tags already
+declared), the creative-tab entry and the five lang lines (name + header /
+gold / info1 / info2, from the jar). The model's texture is the jar's
+`smartwrenchitem.png` (455 B).
+
+Not carried (gate in `notes.md`): `smartwrench_select` (mode variant, no jar
+recipe), `filter_module`, `crafting_card`, `tablet`, `tablet_filled`,
+`manual` — each recorded with its jar evidence and pin surface there.
+
+- One more item: `rftoolsbase:smartwrench` (normal mode only).
+- One more recipe and advancement; creative tab extended.

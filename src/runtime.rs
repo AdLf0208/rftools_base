@@ -143,6 +143,45 @@ impl Machine {
     }
 }
 
+/// The next horizontal facing a quarter turn clockwise (`north -> east ->
+/// south -> west -> north`): the turn the Smart Wrench's right-click makes in
+/// its normal mode. A vertical or unknown facing has no next turn.
+#[must_use]
+pub fn next_facing(facing: &str) -> Option<&'static str> {
+    match facing {
+        "north" => Some("east"),
+        "east" => Some("south"),
+        "south" => Some("west"),
+        "west" => Some("north"),
+        _ => None,
+    }
+}
+
+/// What one click with the Smart Wrench (normal mode) does to the clicked
+/// block: right-click rotates it, sneak-right-click picks it up (jar patchouli
+/// entry `tools/smartwrench`, lang `message.rftoolsbase.smartwrench.gold`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrenchAction {
+    /// Turn the block one quarter turn.
+    Rotate,
+    /// Pick the block up (upstream behaviour; the glue does not implement it
+    /// yet, so the click falls through untouched).
+    Pickup,
+    /// The wrench has nothing to do with this target.
+    NoEffect,
+}
+
+/// The wrench's decision for one click: only the machine this port ships is a
+/// rotatable/pickup target here; every other block is left alone.
+#[must_use]
+pub fn wrench_action(sneaking: bool, target_is_machine: bool) -> WrenchAction {
+    match (sneaking, target_is_machine) {
+        (false, true) => WrenchAction::Rotate,
+        (true, true) => WrenchAction::Pickup,
+        _ => WrenchAction::NoEffect,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,5 +358,35 @@ mod tests {
         assert!(!may_read(false, None, pos));
         // Exactly at the reach boundary is still reach.
         assert!(may_read(false, Some([10.5 + READ_REACH, 64.5, 10.5]), pos));
+    }
+
+    #[test]
+    fn a_wrench_turns_a_horizontal_facing_through_the_full_cycle() {
+        assert_eq!(next_facing("north"), Some("east"));
+        assert_eq!(next_facing("east"), Some("south"));
+        assert_eq!(next_facing("south"), Some("west"));
+        assert_eq!(next_facing("west"), Some("north"));
+    }
+
+    #[test]
+    fn a_vertical_or_unknown_facing_has_no_next_turn() {
+        assert_eq!(next_facing("up"), None);
+        assert_eq!(next_facing("down"), None);
+        assert_eq!(next_facing(""), None);
+        assert_eq!(next_facing("NORTH"), None);
+    }
+
+    #[test]
+    fn a_plain_right_click_rotates_and_a_sneak_right_click_picks_up() {
+        // The Smart Wrench in its normal mode (patchouli entry `tools/smartwrench`):
+        // right-click rotates, sneak-right-click picks the block up.
+        assert_eq!(wrench_action(false, true), WrenchAction::Rotate);
+        assert_eq!(wrench_action(true, true), WrenchAction::Pickup);
+    }
+
+    #[test]
+    fn a_wrench_on_anything_else_does_nothing() {
+        assert_eq!(wrench_action(false, false), WrenchAction::NoEffect);
+        assert_eq!(wrench_action(true, false), WrenchAction::NoEffect);
     }
 }

@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.3**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.4**, mod API `0.2`, at
 Horizon **`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `0a875da` on
 2026-12-13, [`## Recut to 11cd443 + information screen / infused chain`](#recut-to-11cd443--information-screen--infused-chain-2026-12-13-023);
@@ -893,3 +893,116 @@ placed `rftoolsbase:machine_infuser` at `[202, 101, 0]` and read back the
 `/rftoolsbase info` nonce line parsed exact (energy/infusing/infused numbers
 unchanged, wrench stack still present) — with the same use on a stone block
 as the no-effect control.
+
+## Tool items gate + Smart Wrench normal mode (2026-12-13, 0.2.4)
+
+### Gate (first, logged in `evidence/rftoolsbase/toolitems-gate/gate.log`)
+
+Per item, from the jar (`rftoolsbase-1.21-6.0.11.jar` data/lang/models/classes
+and the patchouli entries it ships) against the `11cd443` SDK surface:
+
+| Item | Jar evidence | Pin surface | Verdict |
+|---|---|---|---|
+| `smartwrench` | recipe `  i`/` l `/`l  ` (1 `#c:ingots/iron`, 2 `#c:dyes/blue`); handheld model + texture; lang header/gold/info1/info2; patchouli: right-click rotates, sneak-right-click picks up, right-click air changes mode | `ItemPart::on_item_use_first` + `::tooltip` present; `LevelRef::set_block` + `BlockState::with` present | **carried (normal mode)** |
+| `smartwrench_select` | mode-variant item (own model/texture/lang), **no jar recipe**; selection state is Java-side (`WrenchData`) | air-click mode transform would need stored item keys + a mode component whose enum names the jar data does not carry | `blocked(wrench-mode-component)` |
+| `filter_module` | recipe (hopper/paper/redstone/iron); behaviour is an item container GUI (`FilterModuleContainer`, `GuiFilterModule`) + sneak-click capture from inventories (patchouli) | `PlayerRef::open_menu`, `MenuPart`, `ItemContainerProvider` all present at `11cd443` | **not ported** — surfaces exist; an item-GUI slice, not an absent surface |
+| `crafting_card` | recipe x8; `CraftingCardContainer`/`GuiCraftingCard`/`CraftingCardData` (stores a recipe) | same three surfaces present | **not ported** — same item-GUI slice |
+| `tablet` / `tablet_filled` | tablet recipe only (filled has none); `GuiTablet`, module slots, remote-GUI reference (`ITabletSupport` consumers in other mods) | no tablet-support machine exists in this port (the screen readout itself is `blocked(no-neighbour-energy-read)`) | **not ported** — no consumer surface in this port |
+| `manual` | recipe (book + iron nuggets); opens the Patchouli book (`ManualItem`, `patchouli_books/manual/*` in the jar) | no `open_book` handle in the SDK surface; Patchouli is an unmapped library | `blocked(no-open-book-handle)` |
+
+No inert items were carried for the unported rows: each would ship a recipe
+whose result does nothing in this port.
+
+### What landed (0.2.4)
+
+- `rftoolsbase:smartwrench` item: jar model + texture byte-for-byte, `stick`
+  template declaration, jar recipe in 26.3 ingredient form, jar advancement,
+  lang (name + header/gold/info1/info2), creative-tab entry.
+- Behaviour (normal mode only): `ItemPart::tooltip` adds the jar's header and
+  gold lines; `ItemPart::on_item_use_first` (the wrench's first say, before the
+  machine's menu swallows the click) turns `rftoolsbase:machine_infuser` one
+  quarter turn on a plain right-click (`runtime::next_facing`, applied with
+  `BlockState::with` + `LevelRef::set_block`). Sneak-click (upstream pickup),
+  select mode, and the air-click mode change are not implemented — recorded
+  above, not faked.
+- TDD red first: the four new runtime tests failed to compile (exit 101,
+  forwarded) before `next_facing`/`wrench_action` existed; green after.
+- `SELFTEST=1` now inverts phase L (it inverted I in 0.2.3; the machine legs
+  keep their B/E/F controls).
+
+### Ladder (pin `11cd443`; `BUILD_LOCAL` unset forwarded first per step)
+
+All compile steps ran **forwarded** this slice (the remote SDK is cached now):
+test **26 passed** · clippy 0 warnings · fmt clean · build ×3 byte-identical
+(`CMP:identical`) · check exit 0 · fits forwarded `11cd443 made for` ·
+`verify-sdk-package.py` 1/1. The only scoped-local step was **e2e**: the
+forwarded run failed with the known precedent (launcher `GAME` env not carried
+remotely — `missing horizon-client: …/target/horizon-cargo/fast/horizon-client`,
+`e2e-forwarded.log`), so `BUILD_LOCAL=1` was used for step=e2e only.
+
+Package: **59,998 B**, SHA-256
+`198a0c979c61e39217e769239a8d120898da279747b318f5693dc037df01fec6`, 80 entries.
+Evidence: `ports/_shared/evidence/rftoolsbase/toolitems-gate/`.
+
+### In-game transcript (quoted from `e2e.log`, same run as A–K)
+
+```
+== L: smartwrench crafts (  i/ l /l  ), rotates the machine, stone is untouched ==
+  smartwrench pattern -> 'rftoolsbase:smartwrench x1'
+  wrench done: smartwrench=1, iron=0, lapis=0
+  before wrench: state 'rftoolsbase:machine_infuser[facing=north]' (energy=600 infusing=0 block=0 shard=1 target=1@256)
+  after wrench on machine: state 'rftoolsbase:machine_infuser[facing=east]' (expected facing=east)
+  Machine Infuser at [202, 101, 0]: 600/60000 FE, infusing 0/5, block infused 0/256, shard rftoolsbase:dimensionalshard x1, target rftoolsbase:machine_infuser x1 infused 256, t=1327 nonce=10
+  machine after wrench: facing east, numbers unchanged exact, wrench=1
+== L control: the same wrench right-click on the stone floor does nothing ==
+  stone use: floor still minecraft:stone, machine state 'rftoolsbase:machine_infuser[facing=east]'
+  stone control done: machine numbers+facing unchanged exact, wrench=1
+PASS: …
+EXIT:0
+```
+
+SELFTEST=1: `FAIL: SELFTEST: the smartwrench pattern crafted
+rftoolsbase:smartwrench x1, so the assertion is alive` + `EXIT:1`
+(`e2e-selftest.log`).
+
+### Coverage at this pin (0.2.4)
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` block + BE + menu/tooltip | **tested** — A–G same run |
+| `machine_frame` recipe | **tested** — H |
+| `infused_diamond` / `infused_enderpearl` | **tested** — I/J |
+| `information_screen` block/item | **tested (placement)** — K |
+| `information_screen` dynamic readout | **blocked(no-neighbour-energy-read)** — unchanged |
+| `smartwrench` (normal mode: craft, tooltip, rotate) | **tested** — L: x1 crafted with ingredients consumed; right-click turns the machine north→east with every `/rftoolsbase info` number exact and the wrench still held; stone-floor use changes nothing; SELFTEST EXIT:1 |
+| `smartwrench` sneak pickup / select mode / air mode-change | `blocked(wrench-mode-component)` — pickup not implemented, mode state is Java-side in the jar |
+| `filter_module`, `crafting_card` | **not ported** — item-container GUI slice next; `PlayerRef::open_menu`/`MenuPart`/`ItemContainerProvider` present at `11cd443` |
+| `tablet`, `tablet_filled` | **not ported** — no `ITabletSupport` consumer in this port |
+| `manual` | `blocked(no-open-book-handle)` — no SDK handle; Patchouli unmapped |
+| shard ores/worldgen, `security_manager` (unregistered in 1.21), Patchouli guide | **not ported** (worldgen-last) |
+
+### Changelog 0.2.4
+
+Adds `rftoolsbase:smartwrench` in its normal mode: crafted from its jar recipe
+(1 iron ingot + 2 lapis lazuli on the diagonal), the jar's two tooltip lines,
+and a right-click that turns a Machine Infuser one quarter turn — proven in
+game on the placed machine at [202, 101, 0] (facing north→east, every info
+number unchanged, wrench still held) with a stone-floor no-effect control.
+The other tool items are gated per item (see the table above): select mode
+blocked on the wrench mode component, the manual blocked on an absent
+open-book handle, and filter module / crafting card / tablet left to their
+own slices. Version 0.2.4; 26 tests green.
+
+### Next slice
+
+**The item-container GUI tools (`filter_module`, then `crafting_card`)** —
+the gate measured their surfaces present at `11cd443`
+(`PlayerRef::open_menu`, `MenuPart`, `ItemContainerProvider`), so this is a
+behaviour slice, not a blocked one. It fits the same `machines` tier as a
+second Part shape (an item with slots and a menu, like the infuser's block
+container). The in-game assertion that would prove the first one: craft
+`rftoolsbase:filter_module` from its jar recipe in a real table (result x1,
+hopper/paper/redstone/iron consumed), sneak-right-click it on a chest with
+known contents, and read the filter's parsed `Mode:`/contents back through
+`ctl screen` — with the same sneak-click on an empty hand as the no-effect
+control.

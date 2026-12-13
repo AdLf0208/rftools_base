@@ -15,11 +15,12 @@ use std::array;
 
 use mod_api::{
     self, BlockEntityPart, BlockEntityRef, BlockEntityTickEvent, BlockEntityTickReply,
-    BlockEntityTicksEvent, BlockPart, ClientHost, Command, CommandArgumentValue, CommandSource,
-    ComponentTypesEvent, Compound, DimensionKey, Flow, Hooks, Host, HostTransaction, Identifier,
-    ItemPart, ItemStack, LevelRef, ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent, PlayerRef,
-    RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent, Screen,
-    ScreenDrawEvent, ScreenEvent, ServerHost, Tag, Text, TooltipEvent,
+    BlockEntityTicksEvent, BlockPart, BlockUpdateFlags, ClientHost, Command, CommandArgumentValue,
+    CommandSource, ComponentTypesEvent, Compound, DimensionKey, Flow, Hooks, Host, HostBlockStates,
+    HostTransaction, Identifier, InteractionResult, ItemPart, ItemStack, LevelRef, ModContainer,
+    ModEnergyBuffer, OnBlockPlacedByEvent, OnItemUseFirstEvent, PlayerRef, RegisterCommandsEvent,
+    Registrar, RegistrationContext, RunModCommandEvent, Screen, ScreenDrawEvent, ScreenEvent,
+    ServerHost, Tag, Text, TooltipEvent,
 };
 
 use runtime::{CAPACITY, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine};
@@ -47,6 +48,12 @@ const KEY_INFUSED: &str = "infused";
 const TOOLTIP_YELLOW: u32 = 0xFFFF_FF55;
 /// The screen's text colour, the same grey the retired port drew.
 const SCREEN_GREY: u32 = 0xFF40_4040;
+/// The Smart Wrench item (`SmartWrenchItem`); carried in its normal mode only.
+const SMARTWRENCH: &str = "rftoolsbase:smartwrench";
+/// The wrench tooltip's two lines, jar lang `message.rftoolsbase.smartwrench.header/.gold`.
+const WRENCH_HEADER: &str = "General Smart Wrench. Right-click on air to change mode";
+const WRENCH_GOLD: &str =
+    "Use as a normal wrench: sneak-right-click to pick up and right-click to rotate";
 
 // ---------------------------------------------------------------------------
 // The declarations: the block entity type, its energy and slots, and the item
@@ -57,6 +64,10 @@ struct MachinePart;
 
 /// The machine item's Part: its tooltip and the level a placed item seeds.
 struct MachineItem;
+
+/// The Smart Wrench's Part: its tooltip lines and the normal-mode rotation.
+#[derive(Clone, Copy, Debug, Default)]
+struct SmartWrenchItem;
 
 /// The item domain: two slots — a shard in 0, the machine in 1 — with every face reaching both
 /// and automation allowed to take the finished machine out of slot 1
@@ -183,6 +194,58 @@ impl ItemPart for MachineItem {
         write_int(&mut data, KEY_INFUSED, level);
         let _ = entity.replace_data(host, data);
     }
+}
+
+#[mod_api::horizon_part]
+impl ItemPart for SmartWrenchItem {
+    /// The jar's two tooltip lines (`SmartWrenchItem.addInformation` keys
+    /// `smartwrench.header/.gold`). The `Mode:`/`Block:` lines name the
+    /// select-mode state this port does not carry, so they are not added.
+    fn tooltip(&self, _host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
+        event.lines.push((Text::literal(WRENCH_HEADER), u32::MAX));
+        event.lines.push((Text::literal(WRENCH_GOLD), u32::MAX));
+    }
+
+    /// The wrench's first say on a block click, before the block's own use
+    /// (the machine's menu would otherwise swallow the click): a plain
+    /// right-click turns the machine one quarter turn. Sneak-click (the
+    /// upstream pickup) and every other block fall through untouched.
+    fn on_item_use_first(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut OnItemUseFirstEvent<'_>,
+    ) -> Option<InteractionResult> {
+        wrench_rotate(host, event.click.player, event.click.pos)
+    }
+}
+
+/// Turn the machine at `pos` one quarter turn, when the wrench's rules say so
+/// ([`runtime::wrench_action`]); `None` leaves the click to its normal path.
+fn wrench_rotate(
+    host: &mut dyn ServerHost,
+    player_id: u128,
+    pos: [i32; 3],
+) -> Option<InteractionResult> {
+    let player = host.player(player_id)?;
+    if player.is_spectator(&*host) == Some(true) {
+        return None;
+    }
+    let level = player.level(&*host)?;
+    let block = level.block(&*host, pos)?;
+    let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
+    if runtime::wrench_action(sneaking, block.id(&*host) == MACHINE_INFUSER)
+        != runtime::WrenchAction::Rotate
+    {
+        return None;
+    }
+    let state = level.block_state(&*host, pos)?;
+    let states = host.block_states();
+    let facing = state.property(&states, "facing").ok()??;
+    let next = runtime::next_facing(facing)?;
+    let rotated = state.with(&states, "facing", next).ok()?;
+    let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+    let _ = level.set_block(host, pos, rotated, flags);
+    Some(InteractionResult::SuccessServer)
 }
 
 // ---------------------------------------------------------------------------
@@ -643,6 +706,8 @@ impl Hooks for Mod {
         r.block_energy(&machine, buffer());
         let item = r.item_key(MACHINE_INFUSER);
         r.item_part(item, MachineItem);
+        let wrench = r.item_key(SMARTWRENCH);
+        r.item_part(wrench, SmartWrenchItem);
     }
 
     /// Register `rftoolsbase:infused`, the item component the machine's level travels in. The

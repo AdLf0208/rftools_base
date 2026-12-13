@@ -17,13 +17,13 @@ migration are in `notes.md`; the content decisions are in `CONTENT.md`.
 ## Layout (flat SDK package, mod API 0.2)
 
 ```
-horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.3,
+horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.4,
                                    api 0.2, [native] 11cd443 / e59da90
 Cargo.toml                         one crate; horizon-mod-api from .horizon/sdk/
 src/lib.rs                         the one impl Hooks (register, component_types, commands),
                                    the machine and item Parts, and 7 glue tests
-src/runtime.rs                     pure: the shard cost curve, the infusion cycle, data slots
-                                   (byte-identical to the retired mixins file, 14 tests)
+src/runtime.rs                     pure: the shard cost curve, the infusion cycle, data slots,
+                                   the wrench facing cycle and click decision
 assets/rftoolsbase/**              carried: blockstate, models, textures, item definitions, lang
 data/rftoolsbase/**                carried: block, items, menu, tab, recipes, loot,
                                    advancements, the rftoolsbase:shards tag
