@@ -9,7 +9,8 @@
     "rftoolsbase:infused_diamond",
     "rftoolsbase:infused_enderpearl",
     "rftoolsbase:smartwrench",
-    "rftoolsbase:filter_module"
+    "rftoolsbase:filter_module",
+    "rftoolsbase:crafting_card"
   ],
   "title": "itemGroup.rftoolsbase"
 }

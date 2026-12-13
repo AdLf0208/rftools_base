@@ -147,3 +147,26 @@ evidence and pin surface in `notes.md`.
 
 - One more item: `rftoolsbase:filter_module`.
 - One more recipe and advancement; creative tab extended.
+
+## Slice 5 (0.2.6, pin `11cd443`): the Crafting Card (craft + store + read)
+
+Carried from the same jar, byte for byte: the `crafting_card` item model
+(`item/generated`, texture `item/craftingcard`) and its recipe advancement.
+Written for 26.3, following the slice-1 patterns: the item definition
+(`stick` template), the recipe in 26.3 ingredient form (`pC`/`rp`, paper ×2 +
+redstone ×1 + crafting table ×1, result ×8), the creative-tab entry and the
+lang lines (name + header/info, from the jar). The model's texture is the
+jar's `craftingcard.png` (533 B).
+
+Behaviour (minimum, gate in `notes.md`): a plain use opens the card's
+crafting GUI (vanilla's blockless crafting station); closing it with a
+matching recipe grid stores `{recipe, result, result_count, grid}` on the
+card's `rftoolsbase:crafting_card` component, items returned unconsumed.
+Invalid-grid storage, JEI transfer fill and grid prefill on reopen are not
+carried — recorded in `notes.md`, not faked.
+
+Not carried: `tablet`, `tablet_filled`, `manual`, `smartwrench_select` —
+each recorded with its jar evidence and pin surface in `notes.md`.
+
+- One more item: `rftoolsbase:crafting_card`.
+- One more recipe (result ×8) and advancement; creative tab extended.

@@ -19,5 +19,8 @@
   "item.rftoolsbase.filter_module": "Filter Module",
   "message.rftoolsbase.filter_module.header": "This filter module is used in various situations (XNet, storage, builder, crafter, ...). It can make sure the block only accepts certain items",
   "message.rftoolsbase.filter_module.gold": "Sneak-right click on an inventory to configure based on contents or sneak-right click on a block to add that block to the filter",
-  "message.rftoolsbase.filter_module.info": "Mode: "
+  "message.rftoolsbase.filter_module.info": "Mode: ",
+  "item.rftoolsbase.crafting_card": "Crafting Card",
+  "message.rftoolsbase.crafting_card.header": "This item can be used for crafting. It stores ingredients and end result for a recipe",
+  "message.rftoolsbase.crafting_card.info": "Item: "
 }

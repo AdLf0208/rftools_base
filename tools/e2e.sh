@@ -54,8 +54,15 @@
 #     a plain use reopens the same read view from the module, the chest is
 #     unchanged, and an empty-hand sneak click changes neither the module's
 #     stored filter nor the chest (no-effect control)
+#  N  rftoolsbase:crafting_card crafts x8 (pC/rp: 2 paper, 1 redstone,
+#     1 crafting table): result x8 parsed, ingredients consumed; a plain use
+#     opens the card's crafting GUI and closing it empty stores nothing; the
+#     machine_frame grid (ili/g g/ili) filled in that GUI stores the recipe
+#     on the card (parsed component + store line exact, ingredients returned
+#     unconsumed); a stone-filled grid stores nothing and leaves the stored
+#     recipe exact (no-effect controls)
 #
-# SELFTEST=1 flips M's assertion (it requires the filter_module pattern to
+# SELFTEST=1 flips N's assertion (it requires the crafting_card pattern to
 # craft nothing), proving the new-family leg can fail.
 set -Eeuo pipefail
 export LC_ALL=C
@@ -628,10 +635,6 @@ place_one minecraft:redstone 105
 place_one minecraft:paper 107
 filter_result=$(craft_result)
 echo "  filter_module pattern -> '$filter_result'"
-if [ "$SELFTEST" = 1 ]; then
-    echo "(selftest: asserting the filter_module pattern crafts nothing)"
-    [ "$filter_result" = "empty" ] || fail "SELFTEST: the filter_module pattern crafted $filter_result, so the assertion is alive"
-fi
 [ "$filter_result" = "rftoolsbase:filter_module x1" ] \
     || fail "the filter_module recipe did not craft (got '$filter_result'; grid $(grid_items))"
 take_result
@@ -680,9 +683,21 @@ ctl wait 6 >/dev/null
 # Chest clicks use the west face (the side the player stands on): the chest's
 # shape is 14/16 high, so an `up`-face aim ray hits its west face first and
 # `ctl interact` refuses the click (measured: the first M run failed there).
-chest_reply=$(ctl interact "$SX" 101 "$CHEST_Z" west 2>&1) || fail "the plain chest read click failed: $chest_reply"
-echo "  chest read interact reply: $(tr -d '\n' <<<"$chest_reply" | cut -c1-600)"
-ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+# The plain open gets a bounded retry: one run's click landed before the menu
+# registered under load and the screen stayed `playing` (e2e-red3 flake, the
+# open_table class), while the reply still read ok.
+chest_opened=false
+for attempt in 1 2 3; do
+    chest_reply=$(ctl interact "$SX" 101 "$CHEST_Z" west 2>&1) || fail "the plain chest read click failed: $chest_reply"
+    echo "  chest read interact reply (attempt $attempt): $(tr -d '\n' <<<"$chest_reply" | cut -c1-600)"
+    if ctl wait-for screen container --timeout 5 >/dev/null 2>&1; then
+        chest_opened=true
+        break
+    fi
+    echo "  (chest did not open on attempt $attempt; clicking again)"
+    ctl wait 3 >/dev/null
+done
+$chest_opened \
     || fail "the chest did not open a menu on the plain read (screen=$(ctl state | jq -r '.screen // ""'), player $(ctl state | jq -c '.player.position'))"
 ctl wait 3 >/dev/null
 echo "  chest plain read screen: $(ctl screen | jq -c '{screen: .screen, title: .title, filled: [.slots[]? | select(.item != null) | {slot, item, count}]}')"
@@ -803,4 +818,152 @@ ctl close >/dev/null 2>&1 || true
 ctl wait 4 >/dev/null
 echo "  capture done: mode+contents read back exact, chest unchanged, empty-hand control unchanged exact"
 
-echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest"
+echo "== N: crafting_card crafts x8 (pC/rp), its GUI stores machine_frame, controls store nothing =="
+give_set minecraft:paper 2 minecraft:redstone 1 minecraft:crafting_table 1
+open_table "$SX" 101 12
+place_one minecraft:paper 100
+place_one minecraft:crafting_table 101
+place_one minecraft:redstone 103
+place_one minecraft:paper 104
+card_result=$(craft_result)
+echo "  crafting_card pattern -> '$card_result'"
+if [ "$SELFTEST" = 1 ]; then
+    echo "(selftest: asserting the crafting_card pattern crafts nothing)"
+    [ "$card_result" = "empty" ] || fail "SELFTEST: the crafting_card pattern crafted $card_result, so the assertion is alive"
+fi
+[ "$card_result" = "rftoolsbase:crafting_card x8" ] \
+    || fail "the crafting_card recipe did not craft x8 (got '$card_result'; grid $(grid_items))"
+take_result
+[ "$(count_item rftoolsbase:crafting_card)" -eq 8 ] || fail "the crafted crafting cards are not x8 in the inventory ($(count_item rftoolsbase:crafting_card))"
+for spent in minecraft:paper minecraft:redstone minecraft:crafting_table; do
+    [ "$(count_item "$spent")" -eq 0 ] || fail "$spent was not consumed ($(count_item "$spent") left)"
+done
+[ "$(grid_items)" = "[]" ] || fail "the grid was not emptied: $(grid_items)"
+echo "  card done: crafting_card=$(count_item rftoolsbase:crafting_card), paper=$(count_item minecraft:paper), redstone=$(count_item minecraft:redstone), crafting_table=$(count_item minecraft:crafting_table)"
+ctl close >/dev/null 2>&1 || true
+ctl wait 3 >/dev/null
+CARD_SLOT=$(ctl inventory | jq -r '[.hotbar[] | select(.item == "rftoolsbase:crafting_card")][0].slot')
+[ -n "$CARD_SLOT" ] && [ "$CARD_SLOT" != null ] \
+    || fail "the crafted crafting_card is not in the hotbar: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((CARD_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+card_entry() { ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:crafting_card")]'; }
+# A plain use opens the card GUI (the blockless crafting station): interact
+# with the stone floor beside the player, as the module's plain use does.
+# ctl reports the blockless station as screen `inventory` (craft_size 3,
+# slots 100-108 + result 200 — measured in probe-open.log, screenshot read),
+# not `container`, so the open is waited on by its grid slots, not its name.
+open_card() {
+    ctl command "execute in minecraft:the_end run tp @s $X0.5 101 0.5" >/dev/null
+    ctl wait 6 >/dev/null
+    ctl interact "$X0" 100 0 up >/dev/null || fail "the plain crafting_card use failed"
+    local tries=0 grid=""
+    while [ "$tries" -lt 30 ]; do
+        ctl wait 5 >/dev/null
+        grid=$(ctl screen | jq '[.slots[]? | select(.slot >= 100 and .slot <= 108)] | length')
+        [ "$grid" = 9 ] && break
+        tries=$((tries + 1))
+    done
+    [ "$grid" = 9 ] \
+        || fail "the plain use opened no card GUI (screen=$(ctl state | jq -r '.screen // ""'), grid slots '$grid')"
+    ctl wait 3 >/dev/null
+}
+echo "== N empty-card control: open the fresh card GUI and close it empty; nothing is stored =="
+CARD_FRESH=$(card_entry)
+echo "  card entry before the empty open (parsed): $CARD_FRESH"
+case "$CARD_FRESH" in
+    *'"components"'*) fail "the fresh card already carries a component: $CARD_FRESH" ;;
+    *) echo "  fresh card parsed: no stored-recipe component" ;;
+esac
+open_card
+CARD_GRID_OPEN=$(grid_items)
+CARD_SCREEN=$(ctl screen | jq -c '{screen: .screen, filled: [.slots[]? | select(.item != null) | {slot, item, count}]}')
+echo "  card GUI screen on open: $CARD_SCREEN"
+echo "  parsed card GUI grid on open: $CARD_GRID_OPEN"
+[ "$CARD_GRID_OPEN" = "[]" ] || fail "the freshly opened card GUI grid is not empty: $CARD_GRID_OPEN"
+ctl close >/dev/null 2>&1 || true
+ctl wait 6 >/dev/null
+CARD_AFTER_EMPTY=$(card_entry)
+echo "  card entry after the empty close (parsed): $CARD_AFTER_EMPTY"
+[ "$CARD_AFTER_EMPTY" = "$CARD_FRESH" ] \
+    || fail "closing the empty card GUI stored something: before $CARD_FRESH, after $CARD_AFTER_EMPTY"
+echo "== N store: fill the card GUI with the machine_frame grid (ili/g g/ili) and close it =="
+ctl give minecraft:iron_ingot 4 >/dev/null
+ctl give minecraft:lapis_lazuli 2 >/dev/null
+ctl give minecraft:gold_nugget 2 >/dev/null
+ctl wait 6 >/dev/null
+open_card
+place_one minecraft:iron_ingot 100
+place_one minecraft:lapis_lazuli 101
+place_one minecraft:iron_ingot 102
+place_one minecraft:gold_nugget 103
+place_one minecraft:gold_nugget 105
+place_one minecraft:iron_ingot 106
+place_one minecraft:lapis_lazuli 107
+place_one minecraft:iron_ingot 108
+STORE_RESULT=$(craft_result)
+echo "  machine_frame pattern in the card GUI -> '$STORE_RESULT'"
+[ "$STORE_RESULT" = "rftoolsbase:machine_frame x1" ] \
+    || fail "the machine_frame grid in the card GUI matched nothing (got '$STORE_RESULT'; grid $(grid_items))"
+SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-card-screen.png"
+ctl screenshot "$SHOT" >/dev/null 2>&1 || echo "  (screenshot refused: $SHOT)"
+echo "  card GUI screenshot: $SHOT"
+ctl close >/dev/null 2>&1 || true
+ctl wait 8 >/dev/null
+CARD_STORED=$(card_entry)
+echo "  card entry after the store close (parsed): $CARD_STORED"
+STORE_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -m1 "Crafting card stored" || true)
+echo "  parsed store line: '$STORE_LINE'"
+[ "$STORE_LINE" = "Crafting card stored Item: rftoolsbase:machine_frame x1 (recipe rftoolsbase:machine_frame)" ] \
+    || fail "the store line is '$STORE_LINE'"
+CARD_COMPONENTS=$(jq -r '[.[] | (.components // "")] | join(" ")' <<<"$CARD_STORED")
+echo "  parsed stored components: $CARD_COMPONENTS"
+CARD_EXPECTED='{"rftoolsbase:crafting_card":{grid:["minecraft:iron_ingot","minecraft:lapis_lazuli","minecraft:iron_ingot","minecraft:gold_nugget","","minecraft:gold_nugget","minecraft:iron_ingot","minecraft:lapis_lazuli","minecraft:iron_ingot"],recipe:"rftoolsbase:machine_frame",result:"rftoolsbase:machine_frame",result_count:1}}'
+[ "$CARD_COMPONENTS" = "$CARD_EXPECTED" ] \
+    || fail "the stored component is not the exact machine_frame recipe: got $CARD_COMPONENTS"
+echo "  stored component parsed exact (recipe, result x1, nine grid cells)"
+[ "$(count_item minecraft:iron_ingot)" -eq 4 ] || fail "the store consumed iron ingots ($(count_item minecraft:iron_ingot) left, expected the 4 given back)"
+[ "$(count_item minecraft:lapis_lazuli)" -eq 2 ] || fail "the store consumed lapis lazuli ($(count_item minecraft:lapis_lazuli) left)"
+[ "$(count_item minecraft:gold_nugget)" -eq 2 ] || fail "the store consumed gold nuggets ($(count_item minecraft:gold_nugget) left)"
+[ "$(count_item rftoolsbase:crafting_card)" -eq 8 ] || fail "the card stack changed on store ($(count_item rftoolsbase:crafting_card))"
+echo "  store done: recipe+grid on the card parsed, ingredients returned exact, cards=$(count_item rftoolsbase:crafting_card)"
+echo "== N read-back: reopen the card GUI and close it empty; the stored recipe is unchanged exact =="
+open_card
+[ "$(grid_items)" = "[]" ] || fail "the reopened card GUI grid is not empty: $(grid_items)"
+echo "  reopened card GUI grid parsed empty (the recipe lives on the card, read above)"
+ctl close >/dev/null 2>&1 || true
+ctl wait 8 >/dev/null
+CARD_AFTER_REOPEN=$(card_entry)
+echo "  card entry after the reopen+empty close (parsed): $CARD_AFTER_REOPEN"
+[ "$CARD_AFTER_REOPEN" = "$CARD_STORED" ] \
+    || fail "the empty reopen changed the stored recipe: stored $CARD_STORED, after $CARD_AFTER_REOPEN"
+echo "== N stone control: a stone-filled card GUI stores nothing and keeps the stored recipe exact =="
+ctl give minecraft:stone 9 >/dev/null
+ctl wait 6 >/dev/null
+STONE_BEFORE=$(count_item minecraft:stone)
+open_card
+place_one minecraft:stone 100
+place_one minecraft:stone 101
+place_one minecraft:stone 102
+place_one minecraft:stone 103
+place_one minecraft:stone 104
+place_one minecraft:stone 105
+place_one minecraft:stone 106
+place_one minecraft:stone 107
+place_one minecraft:stone 108
+STONE_RESULT=$(craft_result)
+echo "  stone-filled card GUI pattern -> '$STONE_RESULT'"
+[ "$STONE_RESULT" = "empty" ] || fail "the stone grid matched '$STONE_RESULT' in the card GUI"
+[ "$(grid_items | jq -c '[.[] | select(.item == "minecraft:stone")] | length')" = "9" ] \
+    || fail "the stone grid did not fill the card GUI: $(grid_items)"
+ctl close >/dev/null 2>&1 || true
+ctl wait 8 >/dev/null
+CARD_AFTER_STONE=$(card_entry)
+echo "  card entry after the stone close (parsed): $CARD_AFTER_STONE"
+[ "$CARD_AFTER_STONE" = "$CARD_STORED" ] \
+    || fail "the stone grid changed the stored recipe: stored $CARD_STORED, after $CARD_AFTER_STONE"
+[ "$(count_item minecraft:stone)" -eq "$STONE_BEFORE" ] \
+    || fail "the stone control changed the stone count: $STONE_BEFORE -> $(count_item minecraft:stone)"
+echo "  stone control done: nothing stored, stored recipe unchanged exact, stone=$(count_item minecraft:stone)"
+
+echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing"

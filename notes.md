@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.5**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.6**, mod API `0.2`, at
 Horizon **`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `0a875da` on
 2026-12-13, [`## Recut to 11cd443 + information screen / infused chain`](#recut-to-11cd443--information-screen--infused-chain-2026-12-13-023);
@@ -198,7 +198,7 @@ EXIT:0
 This makes the `.hnmod` the single listable artifact of this port; it does not by
 itself publish it (licence approval is still required, ARCHITECTURE.md §8).
 
-Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
 
 ## Review fixes (2026-11-18)
 
@@ -1167,3 +1167,163 @@ store a known recipe (e.g. `rftoolsbase:machine_frame`) by clicking it in
 the card GUI / `ctl screen`, read the parsed stored recipe back from the
 card's component and screen title — with the same click sequence on an
 empty card (or a stone-filled grid) as the no-effect control.
+
+## Crafting Card store + read (2026-12-14, 0.2.6)
+
+### Gate (first, logged in `evidence/rftoolsbase/craftingcard-gate/gate.log`)
+
+From the jar (`rftoolsbase-1.21-6.0.11.jar`, re-verified this slice) against
+the `11cd443` SDK surface:
+
+| Item | Jar evidence | Pin surface | Verdict |
+|---|---|---|---|
+| `crafting_card` | recipe `pC`/`rp` (paper ×2, redstone ×1, crafting table ×1), **result ×8**; lang header "stores ingredients and end result for a recipe", info "Item: "; patchouli: holds a recipe, regular 3x3 or more complex shapes, stored recipes need not be valid upstream; `CraftingCardContainer`/`GuiCraftingCard`/`CraftingCardData`/`CraftingCardRecipeTransferHandler` classes | `PlayerRef::open_station` (blockless `minecraft:crafting`, keep-item validity), `hook:station_closing` (inputs before they return), `LevelRef::recipe_for` (`RecipeInput::Crafting` 3x3 match + result), `Host::menu_keys`/`MenuKey::id`, `ItemPlace::PlayerSlot` edit in a transaction, `ItemPart::use_item`/`::tooltip` — all present | **carried (craft + store + read minimum)** |
+
+Blocked rows stand, not retried: `blocked(no-neighbour-energy-read)`,
+`blocked(wrench-mode-component)`, `blocked(no-open-book-handle)`, tablet
+not ported (no `ITabletSupport` consumer).
+
+### What landed (0.2.6)
+
+- `rftoolsbase:crafting_card` item: jar model + texture (533 B) byte-for-byte,
+  `stick` template, jar recipe in 26.3 ingredient form, jar advancement,
+  lang (name + header/info), creative-tab entry.
+- Behaviour (minimum): `ItemPart::tooltip` adds the jar header line and,
+  when a recipe is stored, the `Item: <result>` line. A plain use opens the
+  card GUI — vanilla's blockless crafting station (empty grid, valid while
+  the inventory holds a card). Closing it matches the grid through
+  `recipe_for` (`minecraft:crafting`) and, on a match, stores
+  `{recipe, result, result_count, grid[9]}` into the first card stack's
+  `rftoolsbase:crafting_card` component and tells the player the store line.
+  An empty or unmatched grid stores nothing (a stored recipe is kept). A
+  failed station open tells the player why instead of failing silently.
+- Runtime: `CraftingCardData`, `card_store`, `CARD_GRID_CELLS` — 2 new tests
+  (31 → **33**). TDD red first: the two tests failed to compile (exit 101,
+  forwarded) before the rules existed.
+- Deviations recorded, not faked: the GUI is vanilla's crafting station, not
+  upstream's card container (no JEI transfer handler, no ghost stacks): the
+  player places real items, and closing returns them unconsumed — storing
+  consumes nothing. Only a grid matching a real crafting recipe stores;
+  upstream also saves invalid grids (stone would store) — recorded as a gap.
+  Reopening does not prefill the grid from the component; the stored recipe
+  is read from the component and the tooltip. The component sits on the
+  whole stack, so the crafted x8 share one stored recipe.
+
+### Harness facts measured this slice (phase N)
+
+- `ctl` reports the blockless crafting station as screen `inventory`
+  (craft_size 3, grid slots 100–108, result 200), not `container`: the first
+  N run waited on `screen container` and timed out while the station was in
+  fact open (probe screenshot read: empty 3x3 Crafting screen, card held).
+  `open_card` now waits on the nine grid slots (`probe-open.log`).
+- The plain chest read in M flaked once (click landed before the menu
+  registered; screen stayed `playing`, reply still ok — `e2e-red3.log`):
+  the plain open now retries up to three clicks, as `open_table` already did.
+- The stored-component assertion is an exact string equality on the parsed
+  components field (a glob-pattern check on the grid prefix was wrong: `[`
+  starts a character class). Red logs kept: `e2e-red1.log` (station wait),
+  `e2e-red2.log` (glob), `e2e-red3.log` (chest flake).
+
+### Ladder (pin `11cd443`; `BUILD_LOCAL` unset forwarded first per step)
+
+All compile steps ran **forwarded** except where named: test **33 passed**
+forwarded · clippy 0 warnings (local slot; the runner does not forward
+clippy) · fmt clean forwarded (after applying the forwarded check's diff) ·
+build ×2 forwarded byte-identical (`CMP:identical`) · check forwarded exit 0.
+**Fits** forwarded failed (`no SDK release for a build starting 11cd443`,
+`sdk-fits-forwarded.log`), so fits ran scoped-local after that logged
+failure (`11cd443 made for`, exit 0; the 0.2.3/0.2.5 precedent).
+`verify-sdk-package.py` 1/1. Only **step=e2e** went scoped-local: the
+forwarded run failed with the known precedent (launcher `GAME` env not
+carried remotely — `missing horizon-client:
+…/target/horizon-cargo/fast/horizon-client`, `e2e-forwarded.log`), so
+`BUILD_LOCAL=1` was used for step=e2e only.
+Launcher build: `native-11cd443-eef4eec13961`, rftoolsbase 0.2.6.
+
+Package: **74,391 B**, SHA-256
+`28fbc8352fd3a0f2111a921f24dee1c772565d12d47e2b6e504f93c35864698a`, 92 entries.
+Evidence: `ports/_shared/evidence/rftoolsbase/craftingcard-gate/`.
+
+### In-game transcript (quoted from `e2e.log`, same run as A–M)
+
+```
+== N: crafting_card crafts x8 (pC/rp), its GUI stores machine_frame, controls store nothing ==
+  crafting_card pattern -> 'rftoolsbase:crafting_card x8'
+  card done: crafting_card=8, paper=0, redstone=0, crafting_table=0
+== N empty-card control: open the fresh card GUI and close it empty; nothing is stored ==
+  card entry before the empty open (parsed): [{"count":8,"item":"rftoolsbase:crafting_card","slot":8}]
+  card GUI screen on open: {"screen":"inventory","filled":[{"slot":8,"item":"rftoolsbase:crafting_card","count":8}]}
+  parsed card GUI grid on open: []
+  card entry after the empty close (parsed): [{"count":8,"item":"rftoolsbase:crafting_card","slot":8}]
+== N store: fill the card GUI with the machine_frame grid (ili/g g/ili) and close it ==
+  machine_frame pattern in the card GUI -> 'rftoolsbase:machine_frame x1'
+  card entry after the store close (parsed): [{"components":"{...rftoolsbase:crafting_card...grid:[iron,lapis,iron,gold,empty,gold,iron,lapis,iron],recipe:rftoolsbase:machine_frame,result:rftoolsbase:machine_frame,result_count:1}...","count":8,"item":"rftoolsbase:crafting_card","slot":8}]
+  parsed store line: 'Crafting card stored Item: rftoolsbase:machine_frame x1 (recipe rftoolsbase:machine_frame)'
+  stored component parsed exact (recipe, result x1, nine grid cells)
+  store done: recipe+grid on the card parsed, ingredients returned exact, cards=8
+== N read-back: reopen the card GUI and close it empty; the stored recipe is unchanged exact ==
+== N stone control: a stone-filled card GUI stores nothing and keeps the stored recipe exact ==
+  stone-filled card GUI pattern -> 'empty'
+  stone control done: nothing stored, stored recipe unchanged exact, stone=9
+PASS: …
+EXIT:0
+```
+
+Vision: `card-screen.png` (the store screenshot, copied into the evidence
+folder) was opened and read — a Crafting screen whose 3x3 grid is
+iron ingot / lapis lazuli / iron ingot, gold nugget / empty / gold nugget,
+iron ingot / lapis lazuli / iron ingot, with the machine frame in the result
+slot and the card ×8 selected in the hotbar — matching the parsed result
+and stored grid exactly.
+
+SELFTEST=1: `FAIL: SELFTEST: the crafting_card pattern crafted
+rftoolsbase:crafting_card x8, so the assertion is alive` + `EXIT:1`
+(`e2e-selftest.log`). (SELFTEST moved from M to N this slice; M keeps its
+capture/read-back/control assertions and L its stone control in the same run.)
+
+### Coverage at this pin (0.2.6)
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` block + BE + menu/tooltip | **tested** — A–G same run |
+| `machine_frame` recipe | **tested** — H |
+| `infused_diamond` / `infused_enderpearl` | **tested** — I/J |
+| `information_screen` block/item | **tested (placement)** — K |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — unchanged |
+| `smartwrench` (normal mode: craft, tooltip, rotate) | **tested** — L same run (facing north→east, numbers unchanged exact, stone control) |
+| `smartwrench` sneak pickup / select mode / air mode-change | `blocked(wrench-mode-component)` — unchanged |
+| `filter_module` (craft, sneak-capture from a chest, Mode/contents read view) | **tested** — M same run (craft consumed, title/slots/capture line/component exact, chest unchanged, empty-hand control, SELFTEST moved to N) |
+| `filter_module` editable GUI (mode toggle, tags, NBT/damage), sneak-click-a-block, non-chest inventories | **not ported** — read view only; capture always writes Whitelist |
+| `crafting_card` (craft ×8, GUI store, component read-back) | **tested** — N: x8 crafted with paper/redstone/crafting table consumed exact 0; fresh card GUI opens empty and stores nothing on an empty close (entry unchanged exact); machine_frame grid filled in the card GUI shows result `rftoolsbase:machine_frame x1`, closing stores the exact component (recipe, result ×1, nine cells) with a parsed store line and ingredients returned exact; reopen+empty close and a stone-filled grid (result empty) leave the stored component unchanged exact; SELFTEST EXIT:1; screenshot read and matching |
+| `crafting_card` invalid-grid storage, JEI transfer fill, grid prefill on reopen, per-stack-1 storage | **not ported** — station GUI only; valid recipes only; x8 stack shares one recipe |
+| `tablet`, `tablet_filled` | **not ported** — no `ITabletSupport` consumer in this port |
+| `manual` | `blocked(no-open-book-handle)` — unchanged |
+| shard ores/worldgen, `security_manager` (unregistered in 1.21), Patchouli guide | **not ported** (worldgen-last) |
+
+### Changelog 0.2.6
+
+Adds `rftoolsbase:crafting_card`: crafted x8 from its jar recipe (2 paper,
+redstone, crafting table), a plain use opens its crafting GUI, and closing
+that GUI with a recipe in the grid stores the recipe's ingredients and
+result on the card — proven in game by storing `rftoolsbase:machine_frame`
+(parsed component exact: recipe, result x1, nine grid cells; store line
+exact; ingredients returned unconsumed), with an empty-card close and a
+stone-filled grid storing nothing. Upstream's invalid-grid storage and JEI
+transfer fill are recorded gaps, not faked. Version 0.2.6; 33 tests green.
+
+### Next slice
+
+**The Smart Wrench select mode** — the `blocked(wrench-mode-component)` row
+above. This port now stores per-item state in components twice over
+(`rftoolsbase:filter`, `rftoolsbase:crafting_card`), so the mode state the
+jar keeps Java-side (`WrenchData`) has a proven storage route at this pin;
+gate it first (air-click mode transform, the `smartwrench_select` item's
+jar model/lang, and whether the swap is expressible as an inventory-slot
+write from `use_item`). It fits the same `machines` tier as a second mode
+on the existing wrench Part. The in-game assertion that would prove it:
+craft `rftoolsbase:smartwrench` ×1 in a real table (ingredients consumed),
+plain-use it in air (or on the stone floor) and parse `ctl inventory` —
+the held stack's item flips to `rftoolsbase:smartwrench_select` with the
+mode component reading select — then use it again and parse the flip back
+to `rftoolsbase:smartwrench`, with phase L's rotate-on-machine numbers
+unchanged exact in normal mode in the same run.

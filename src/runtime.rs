@@ -318,6 +318,101 @@ impl FilterData {
     }
 }
 
+/// The Crafting Card GUI grid: the vanilla 3x3 crafting cells its station
+/// shows (jar patchouli `tools/craftingcard`: regular 3x3 recipes).
+pub const CARD_GRID_CELLS: usize = 9;
+
+/// What a Crafting Card carries (jar `CraftingCardData`, reduced to the
+/// recipe this slice stores): the recipe id, its result and the ingredient
+/// grid row by row (`""` is an empty cell).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CraftingCardData {
+    /// The stored recipe's id (`rftoolsbase:machine_frame` in the proof).
+    pub recipe: String,
+    /// The stored recipe's result item id.
+    pub result: String,
+    /// The stored recipe's result count.
+    pub result_count: u32,
+    /// The nine grid cells' item ids, row by row; `""` where the cell is empty.
+    pub grid: Vec<String>,
+}
+
+impl CraftingCardData {
+    /// A card holding `recipe`'s `result` x`result_count` over `grid` (padded
+    /// or trimmed to the nine cells).
+    #[must_use]
+    pub fn new(
+        recipe: impl Into<String>,
+        result: impl Into<String>,
+        result_count: u32,
+        grid: Vec<String>,
+    ) -> Self {
+        let mut grid = grid;
+        grid.resize(CARD_GRID_CELLS, String::new());
+        grid.truncate(CARD_GRID_CELLS);
+        Self {
+            recipe: recipe.into(),
+            result: result.into(),
+            result_count,
+            grid,
+        }
+    }
+
+    /// Whether the card holds no recipe yet (a freshly crafted card).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.result.is_empty()
+    }
+
+    /// The read-back name, jar lang `message.rftoolsbase.crafting_card.info`
+    /// (`Item: `) over the stored result; a fresh card is the item's name.
+    #[must_use]
+    pub fn title(&self) -> String {
+        if self.is_empty() {
+            "Crafting Card".to_owned()
+        } else {
+            format!("Item: {}", self.result)
+        }
+    }
+
+    /// The line closing the card GUI tells the player after a store.
+    #[must_use]
+    pub fn store_line(&self) -> String {
+        format!(
+            "Crafting card stored {} x{} (recipe {})",
+            self.title(),
+            self.result_count,
+            self.recipe
+        )
+    }
+}
+
+/// The card's store decision for one closed GUI grid: `grid` is the nine
+/// cells' item ids (`None` empty) and `matched` the recipe the game matched
+/// the grid against, as `(recipe id, result id, result count)`. A grid with
+/// no match — stone cells crafting nothing — and an empty grid store
+/// nothing; upstream also saves invalid grids, which this slice records as
+/// a gap rather than faking.
+#[must_use]
+pub fn card_store(
+    grid: &[Option<&str>],
+    matched: Option<(&str, &str, u32)>,
+) -> Option<CraftingCardData> {
+    let cells: Vec<String> = grid
+        .iter()
+        .take(CARD_GRID_CELLS)
+        .map(|cell| cell.unwrap_or("").to_owned())
+        .collect();
+    if cells.iter().all(|cell| cell.is_empty()) {
+        return None;
+    }
+    let (recipe, result, result_count) = matched?;
+    if result.is_empty() {
+        return None;
+    }
+    Some(CraftingCardData::new(recipe, result, result_count, cells))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -589,6 +684,67 @@ mod tests {
         assert_eq!(FilterMode::from_name("Blacklist"), FilterMode::Blacklist);
         assert_eq!(FilterMode::from_name("nonsense"), FilterMode::Whitelist);
         assert_eq!(FilterMode::Whitelist.name(), "Whitelist");
+    }
+
+    #[test]
+    fn a_matched_recipe_grid_stores_on_the_card() {
+        // The machine_frame grid (ili/g g/ili) with its recipe matched: the
+        // card holds the recipe id, the result and the nine cells row by row.
+        let grid: [Option<&str>; 9] = [
+            Some("minecraft:iron_ingot"),
+            Some("minecraft:lapis_lazuli"),
+            Some("minecraft:iron_ingot"),
+            Some("minecraft:gold_nugget"),
+            None,
+            Some("minecraft:gold_nugget"),
+            Some("minecraft:iron_ingot"),
+            Some("minecraft:lapis_lazuli"),
+            Some("minecraft:iron_ingot"),
+        ];
+        let matched = Some(("rftoolsbase:machine_frame", "rftoolsbase:machine_frame", 1));
+        let data = card_store(&grid, matched).expect("a matched grid stores");
+        assert_eq!(data.recipe, "rftoolsbase:machine_frame");
+        assert_eq!(data.result, "rftoolsbase:machine_frame");
+        assert_eq!(data.result_count, 1);
+        assert_eq!(
+            data.grid,
+            vec![
+                "minecraft:iron_ingot",
+                "minecraft:lapis_lazuli",
+                "minecraft:iron_ingot",
+                "minecraft:gold_nugget",
+                "",
+                "minecraft:gold_nugget",
+                "minecraft:iron_ingot",
+                "minecraft:lapis_lazuli",
+                "minecraft:iron_ingot",
+            ]
+        );
+        assert!(!data.is_empty());
+        assert_eq!(data.title(), "Item: rftoolsbase:machine_frame");
+        assert_eq!(
+            data.store_line(),
+            "Crafting card stored Item: rftoolsbase:machine_frame x1 (recipe rftoolsbase:machine_frame)"
+        );
+    }
+
+    #[test]
+    fn a_stone_grid_and_an_empty_grid_store_nothing() {
+        // A grid no recipe matches (stone everywhere) stores nothing, and an
+        // empty grid stores nothing even beside a match: closing the card
+        // GUI with either leaves a fresh card fresh.
+        let stone: [Option<&str>; 9] = [Some("minecraft:stone"); 9];
+        assert_eq!(card_store(&stone, None), None);
+        let empty: [Option<&str>; 9] = [None; 9];
+        assert_eq!(
+            card_store(
+                &empty,
+                Some(("rftoolsbase:machine_frame", "rftoolsbase:machine_frame", 1))
+            ),
+            None
+        );
+        assert!(CraftingCardData::default().is_empty());
+        assert_eq!(CraftingCardData::default().title(), "Crafting Card");
     }
 
     #[test]

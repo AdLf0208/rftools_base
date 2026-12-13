@@ -17,16 +17,17 @@ use mod_api::{
     self, BlockEntityPart, BlockEntityRef, BlockEntityTickEvent, BlockEntityTickReply,
     BlockEntityTicksEvent, BlockPart, BlockUpdateFlags, ClientHost, Command, CommandArgumentValue,
     CommandSource, ComponentTypesEvent, Compound, DimensionKey, Flow, Hand, Hooks, Host,
-    HostBlockStates, HostSide, HostTransaction, Identifier, InteractionResult, ItemPart, ItemStack,
-    LevelRef, MenuReplace, ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent,
-    OnItemUseFirstEvent, PlayerRef, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RunModCommandEvent, Screen, ScreenDrawEvent, ScreenEvent, ServerHost, Tag, Text, TooltipEvent,
-    UseItemEvent,
+    HostBlockStates, HostSide, HostTransaction, Identifier, InteractionResult, ItemPart, ItemPlace,
+    ItemStack, LevelRef, MenuReplace, ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent,
+    OnItemUseFirstEvent, PlayerRef, RecipeInput, RegisterCommandsEvent, Registrar,
+    RegistrationContext, RunModCommandEvent, Screen, ScreenDrawEvent, ScreenEvent, ServerHost,
+    StationClosingEvent, Tag, Text, TooltipEvent, UseItemEvent,
 };
 
 use runtime::{
-    CAPACITY, FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FilterAction, FilterData, FilterEntry,
-    FilterMode, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine,
+    CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FilterAction,
+    FilterData, FilterEntry, FilterMode, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine,
+    card_store,
 };
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
@@ -56,6 +57,12 @@ const SCREEN_GREY: u32 = 0xFF40_4040;
 const SMARTWRENCH: &str = "rftoolsbase:smartwrench";
 /// The Filter Module item (`FilterModuleItem`); carried as capture + read view.
 const FILTER_MODULE: &str = "rftoolsbase:filter_module";
+/// The Crafting Card item (`CraftingCardItem`); carried as craft + store + read.
+const CRAFTING_CARD: &str = "rftoolsbase:crafting_card";
+/// The component the stored recipe travels in (jar `CraftingCardData`).
+const COMPONENT_CARD: &str = "rftoolsbase:crafting_card";
+/// The station menu the card GUI opens: vanilla's blockless crafting table.
+const CRAFTING_MENU: &str = "minecraft:crafting";
 /// The component the captured filter travels in (jar `FilterModuleData`).
 const COMPONENT_FILTER: &str = "rftoolsbase:filter";
 /// The inventory this slice captures from: a vanilla chest.
@@ -83,6 +90,11 @@ struct SmartWrenchItem;
 /// chest and the plain-use read view.
 #[derive(Clone, Copy, Debug, Default)]
 struct FilterItem;
+
+/// The Crafting Card's Part: its tooltip lines and the plain-use station GUI
+/// the stored recipe is read from and written through.
+#[derive(Clone, Copy, Debug, Default)]
+struct CraftingCardItem;
 
 /// The item domain: two slots — a shard in 0, the machine in 1 — with every face reaching both
 /// and automation allowed to take the finished machine out of slot 1
@@ -282,6 +294,233 @@ impl ItemPart for FilterItem {
         open_filter_view(server, event.player, &data)?;
         Some(InteractionResult::Success)
     }
+}
+
+#[mod_api::horizon_part]
+impl ItemPart for CraftingCardItem {
+    /// The jar's tooltip line (`CraftingCardItem` lang `.header`), then the
+    /// stored result as the jar's `.info` line (`Item: `) names it.
+    fn tooltip(&self, _host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
+        event.lines.push((Text::literal(CARD_HEADER), u32::MAX));
+        let data = card_from_stack(event.stack);
+        if !data.is_empty() {
+            event.lines.push((Text::literal(data.title()), u32::MAX));
+        }
+    }
+
+    /// A plain use opens the card GUI: vanilla's crafting station with no
+    /// block, kept open while the inventory holds a card. Closing it stores
+    /// the grid's recipe on the card (`Hooks::station_closing`); the grid's
+    /// items return to the inventory, so storing consumes nothing.
+    fn use_item(
+        &self,
+        host: HostSide<'_>,
+        event: &mut UseItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let HostSide::Server(server) = host else {
+            return None;
+        };
+        if event.hand != Hand::Main {
+            return None;
+        }
+        let player = server.player(event.player)?;
+        if player.is_spectator(&*server) == Some(true)
+            || player.is_secondary_use_active(&*server).unwrap_or(false)
+        {
+            return None;
+        }
+        open_card_station(server, event.player)?;
+        Some(InteractionResult::Success)
+    }
+}
+
+/// The Crafting Card tooltip's line, jar lang
+/// `message.rftoolsbase.crafting_card.header`.
+const CARD_HEADER: &str =
+    "This item can be used for crafting. It stores ingredients and end result for a recipe";
+
+/// Open the card's crafting station for `player_id`: the vanilla crafting
+/// menu with an empty grid, valid while the inventory holds a card. A
+/// refusal is told to the player rather than swallowed: the GUI not opening
+/// is otherwise indistinguishable from the use never arriving.
+fn open_card_station(host: &mut dyn ServerHost, player_id: u128) -> Option<i32> {
+    let player = host.player(player_id)?;
+    let tell = |host: &mut dyn ServerHost, line: String| {
+        let _ = player.tell(host, Text::literal(line));
+    };
+    let Some(menu) = host
+        .menu_keys()
+        .into_iter()
+        .find(|key| key.id(&*host) == CRAFTING_MENU)
+    else {
+        tell(
+            host,
+            "Crafting card: the crafting menu was not found.".into(),
+        );
+        return None;
+    };
+    let Some(keep) = Identifier::parse(CRAFTING_CARD)
+        .ok()
+        .and_then(|id| host.item_key(&id))
+    else {
+        tell(
+            host,
+            "Crafting card: its own item key was not found.".into(),
+        );
+        return None;
+    };
+    match player.open_station(host, menu, vec![None; CARD_GRID_CELLS], vec![keep]) {
+        Ok(Some(window)) => Some(window),
+        Ok(None) => {
+            tell(
+                host,
+                "Crafting card: the crafting GUI open was cancelled.".into(),
+            );
+            None
+        }
+        Err(error) => {
+            tell(
+                host,
+                format!("Crafting card: the crafting GUI could not open ({error:?})."),
+            );
+            None
+        }
+    }
+}
+
+/// One closed card GUI: match its grid through the engine's crafting lookup
+/// and, when a recipe matches, store it on the player's card stack. An empty
+/// or unmatched grid stores nothing (the card keeps what it held).
+fn store_card_from_grid(host: &mut dyn ServerHost, player_id: u128, inputs: &[Option<ItemStack>]) {
+    let grid: Vec<Option<String>> = inputs
+        .iter()
+        .map(|stack| stack.as_ref().map(|stack| stack.item().id(&*host)))
+        .collect();
+    let cells: Vec<Option<&str>> = grid.iter().map(|cell| cell.as_deref()).collect();
+    if cells.iter().all(|cell| cell.is_none()) {
+        return;
+    }
+    // Recipe matching is dimension-independent; any open level answers it.
+    let Some(level) = host.levels().list_levels().into_iter().next() else {
+        return;
+    };
+    let Ok(kind) = Identifier::parse(CRAFTING_MENU) else {
+        return;
+    };
+    let input = RecipeInput::Crafting {
+        width: 3,
+        height: 3,
+        slots: inputs.to_vec(),
+    };
+    let matched = level.recipe_for(&*host, &kind, &input).ok().flatten();
+    let matched = matched.as_ref().map(|matched| {
+        (
+            matched.recipe.to_string(),
+            matched.output.item().id(&*host),
+            matched.output.count(),
+        )
+    });
+    let Some(data) = matched
+        .as_ref()
+        .and_then(|(recipe, result, count)| card_store(&cells, Some((recipe, result, *count))))
+    else {
+        return;
+    };
+    if write_card_to_inventory(host, player_id, &data)
+        && let Some(player) = host.player(player_id)
+    {
+        let _ = player.tell(host, Text::literal(data.store_line()));
+    }
+}
+
+/// Store `data` on the first crafting-card stack in the player's inventory,
+/// through its `PlayerSlot` place (the by-UUID write path), in a transaction.
+fn write_card_to_inventory(
+    host: &mut dyn ServerHost,
+    player_id: u128,
+    data: &CraftingCardData,
+) -> bool {
+    let mut target = None;
+    for slot in 0..36_i32 {
+        let place = ItemPlace::PlayerSlot {
+            player: player_id,
+            slot,
+        };
+        if let Some(stack) = place.stack(&mut *host)
+            && stack.item().id(&*host) == CRAFTING_CARD
+        {
+            target = Some(slot);
+            break;
+        }
+    }
+    let Some(slot) = target else {
+        return false;
+    };
+    let place = ItemPlace::PlayerSlot {
+        player: player_id,
+        slot,
+    };
+    let applied = std::cell::Cell::new(false);
+    let edited = host.transaction(|host, tx| -> Result<bool, ()> {
+        Ok(place.edit(host, tx, |stack| {
+            applied.set(write_card_component(stack, data));
+        }))
+    });
+    edited.unwrap_or(false) && applied.get()
+}
+
+/// Store `data` on a card stack as the `rftoolsbase:crafting_card` component
+/// (`{recipe, result, result_count, grid: [ids]}`); false when refused.
+fn write_card_component(stack: &mut ItemStack, data: &CraftingCardData) -> bool {
+    let grid: Vec<Tag> = data
+        .grid
+        .iter()
+        .map(|id| Tag::String(id.as_str().into()))
+        .collect();
+    let value: Compound = [
+        ("recipe".into(), Tag::String(data.recipe.as_str().into())),
+        ("result".into(), Tag::String(data.result.as_str().into())),
+        (
+            "result_count".into(),
+            Tag::Int(i32::try_from(data.result_count).unwrap_or(i32::MAX)),
+        ),
+        ("grid".into(), Tag::List(grid)),
+    ]
+    .into_iter()
+    .collect();
+    let patch: Compound = [(COMPONENT_CARD.into(), Tag::Compound(value))]
+        .into_iter()
+        .collect();
+    stack.apply_components(&patch).is_ok()
+}
+
+/// The recipe a card stack carries; a fresh card reads as empty.
+fn card_from_stack(stack: &ItemStack) -> CraftingCardData {
+    let Some(Tag::Compound(value)) = stack
+        .components()
+        .and_then(|patch| patch.as_nbt().get(&COMPONENT_CARD.into()))
+    else {
+        return CraftingCardData::default();
+    };
+    let text = |name: &str| match tag_field(value, name) {
+        Some(Tag::String(text)) => text.to_string_lossy(),
+        _ => String::new(),
+    };
+    let result_count = match tag_field(value, "result_count") {
+        Some(Tag::Int(count)) => (*count).max(0) as u32,
+        _ => 0,
+    };
+    let grid = match tag_field(value, "grid") {
+        Some(Tag::List(cells)) => cells
+            .iter()
+            .filter_map(|cell| match cell {
+                Tag::String(text) => Some(text.to_string_lossy()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    CraftingCardData::new(text("recipe"), text("result"), result_count, grid)
 }
 
 /// The Filter Module tooltip's two lines, jar lang
@@ -967,14 +1206,27 @@ impl Hooks for Mod {
         r.item_part(wrench, SmartWrenchItem);
         let filter = r.item_key(FILTER_MODULE);
         r.item_part(filter, FilterItem);
+        let card = r.item_key(CRAFTING_CARD);
+        r.item_part(card, CraftingCardItem);
     }
 
-    /// Register `rftoolsbase:infused`, the item component the machine's level travels in, and
-    /// `rftoolsbase:filter`, the component a captured filter travels in. The content is refused
-    /// at load when an id is unknown, so both must be pushed here.
+    /// Register `rftoolsbase:infused`, the item component the machine's level travels in,
+    /// `rftoolsbase:filter`, the component a captured filter travels in, and
+    /// `rftoolsbase:crafting_card`, the component a stored recipe travels in. The content is
+    /// refused at load when an id is unknown, so all must be pushed here.
     fn component_types(&self, _context: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
         event.types.push(COMPONENT_INFUSED.to_owned());
         event.types.push(COMPONENT_FILTER.to_owned());
+        event.types.push(COMPONENT_CARD.to_owned());
+    }
+
+    /// A card GUI station closing: store its grid's recipe on the card, when
+    /// the grid matched one. Other stations (opened by the game on a block)
+    /// never fire this hook, and other mod stations are not ours to store.
+    fn station_closing(&self, host: &mut dyn ServerHost, event: &mut StationClosingEvent<'_>) {
+        if event.menu == CRAFTING_MENU {
+            store_card_from_grid(host, event.player, event.inputs);
+        }
     }
 
     /// `/rftoolsbase info|energy|infused|level|held`: the harness controls.
