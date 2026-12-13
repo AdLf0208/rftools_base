@@ -20,10 +20,12 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.2**, mod API `0.2`, at
-Horizon **`0a875da91dbb0fdcb7ba8c42c11341aa229af51a`** / mixins
-**`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-pinned from `0b14f8a` on
-2026-11-21, [`## Repin to the campaign pin`](#repin-to-the-campaign-pin-2026-11-21-0a875da));
+**Current format:** the flat **SDK package**, version **0.2.3**, mod API `0.2`, at
+Horizon **`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`** / mixins
+**`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `0a875da` on
+2026-12-13, [`## Recut to 11cd443 + information screen / infused chain`](#recut-to-11cd443--information-screen--infused-chain-2026-12-13-023);
+earlier re-pin from `0b14f8a` on 2026-11-21,
+[`## Repin to the campaign pin`](#repin-to-the-campaign-pin-2026-11-21-0a875da));
 the `.hnmod` container is retired (2026-11-18). The migration is
 [`## Migration to the SDK format`](#migration-to-the-sdk-format-2026-11-18-sdk-0b14f8a);
 the retired tree is evidence at
@@ -196,7 +198,7 @@ EXIT:0
 This makes the `.hnmod` the single listable artifact of this port; it does not by
 itself publish it (licence approval is still required, ARCHITECTURE.md §8).
 
-Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
 
 ## Review fixes (2026-11-18)
 
@@ -748,3 +750,146 @@ assertion that would prove it: `ctl give rftoolsbase:infused_diamond 1`, craft i
 `rftoolsbase:dimensionalshard` + `minecraft:diamond` in a real table (assert result id/count and
 both ingredients consumed), and read `ctl block` / the item's `rftoolsbase:infused` component after
 placing the `information_screen` — with the same wrong-cell control.
+
+## Recut to 11cd443 + information screen / infused chain (2026-12-13, 0.2.3)
+
+### Why
+
+The campaign pin moved **`0a875da` → `11cd443`** (ARCHITECTURE.md §5, ruling
+2026-12-09) because every `sdk-0a875da…` asset answers HTTP 404, so nothing at
+the old pin can be rebuilt. This port was frozen at `0a875da` (0.2.2), so the
+recut is the slice; the recorded gap-12 family (`information_screen` +
+`infused_diamond`/`infused_enderpearl`) rides on the recut bytes, gate-first.
+
+### Repin gate (logged in `evidence/rftoolsbase/repin-11cd443/repin-gate.log`)
+
+Surface census `0a875da` → `11cd443` from both pins' `surface.json`: hooks
+749 → 819, traits 219 → 231, handles 1,795 → 1,930, functions 63 → 68, types
+1,656 → 1,834, behaviours 2 → 3, **0 removals in any category**;
+`package_format` 6, `content_api` "0.2", mixins `e59da909…` (rev and patch)
+and toolchain 1.99.1 unchanged on both. The 0.2.2 package's `uses.json` (337
+entries) has **0 hash-changed** indexed entries at the new pin. Licence
+re-cited from the jar (`META-INF/neoforge.mods.toml`: MIT, rank 0);
+`dispatch-gate.py` exit 0 — ours on main, publish an **Update** only.
+`precheck-mod.py` exit 3 is the expected "already ported, continuation slice"
+answer, not a dispatch refusal.
+
+### Behaviour gate (jar `rftoolsbase-1.21-6.0.11.jar`, data/lang/models)
+
+- **`information_screen`**: four-facing blockstate, `flatblock` (1 px slab)
+  model, textures `block/information_screen` + `block/top`; recipe
+  `---`/`rAr` (`#c:glass_panes` ×3, redstone ×2, `machine_base`); drops
+  itself. **Carried.**
+- **Dynamic readout**: upstream renders an adjacent powercell's (or any
+  RF/FE block's) information (`message.rftoolsbase.information_screen.gold`).
+  At `11cd443` there is **no handle to read a neighbour's energy buffer**
+  (the `EnergyHandler` handles only declare a buffer; `LevelRef` neighbour
+  reads are redstone signal), and this port has no powercell surface.
+  Recorded `blocked(no-neighbour-energy-read)` for the readout; the carried
+  panel is proven placed/read back instead.
+- **`infused_diamond` / `infused_enderpearl`**: plain items (`item/generated`
+  models) with shaped recipes `sss`/`sds`/`sss` (diamond) and
+  `sss`/`sos`/`sss` (`#c:ender_pearls`), 8 shards each. **No data component
+  in the jar** — they are crafting materials, not `rftoolsbase:infused`
+  stacks (that component belongs to machines). The e2e therefore asserts the
+  parsed components field carries no `rftoolsbase:infused` entry; the jar
+  wins over the brief's "+component" wording. **Carried.**
+
+### What changed
+
+- `[native] horizon` → `11cd4438…`; version **0.2.3** in both manifests
+  (the recut alone bumps). `.horizon/sdk` deleted before the first build.
+  **No Rust source change** (`src/runtime.rs` byte-identical, packed
+  `c5293218484d…` as before).
+- Content: screen block/item/models/textures, both infused items + models +
+  textures, three recipes, three advancements, screen loot table, two
+  convention tags (`c:glass_panes`, `c:ender_pearls`), creative tab, pickaxe
+  tag, lang. See `CONTENT.md` slice-2 section for the file list and the
+  port-chosen declaration values (screen hardness 2.0/blast 2.0 iron, on the
+  `carved_pumpkin` template with a per-facing panel shape — the jar carries
+  no hardness data, registration was Java-side).
+- `tools/e2e.sh` gained phases H–K in the same run as A–G, and now launches
+  `--offscreen` (the crafting-table click path needs it, as in
+  `e2e-craft.sh`). `SELFTEST=1` now inverts phase I (it previously inverted
+  C; the machine legs are covered by their B/E/F controls).
+- TDD red on recut bytes first: with only the pin bumped, phases A–H pass and
+  I fails — `infused_diamond pattern -> 'empty'` with the correct 9-item
+  grid in the log (`e2e-recutonly-red.log`, `EXIT:1`).
+
+### Ladder (pin 11cd443; `BUILD_LOCAL` unset forwarded first per step)
+
+| Step | How | Result |
+|---|---|---|
+| `cargo horizon-mod build` (recut-only) | forwarded **failed** (remote SDK fetch 404), scoped-local for step=build | `SDK 11cd443`, built |
+| `cargo test` | forwarded | **22 passed**, 0 failed |
+| `cargo clippy --all-targets -- -D warnings` | forwarded | exit 0, 0 warnings |
+| `cargo fmt --check` | forwarded | exit 0 |
+| `cargo horizon-mod build` ×2 (final) | forwarded | **54,639 B**, SHA-256 `c9a11118746e4e8a93953c67ca09a86f29cf1f0d8c71c6059dc5a449101fbf0a`, 74 entries, `CMP:identical` |
+| `cargo horizon-mod check` | forwarded | exit 0 |
+| `cargo horizon-mod fits --build 11cd443` | forwarded **failed** ("no SDK release for a build starting 11cd443"), scoped-local for step=fits | `11cd443 made for`, exit 0 |
+| `verify-sdk-package.py rftoolsbase` | — | **1/1**, 13 checks ok |
+| launcher build | `launcher-game.sh build rftoolsbase` | `native-11cd443-3229feaa304d`, rftoolsbase 0.2.3 |
+| e2e | forwarded **failed** (launcher `GAME` env not carried remotely), scoped-local for step=e2e | A–K **PASS**, `EXIT:0` |
+| e2e SELFTEST | scoped-local | **FAIL** at I, `EXIT:1` |
+
+Evidence: `ports/_shared/evidence/rftoolsbase/repin-11cd443/`
+(`repin-gate.log`, `sdk-*.log`, `launcher-build*.log`, `e2e.log`,
+`e2e-selftest.log`, `e2e-recutonly-red.log`).
+
+### In-game transcript (quoted from `e2e.log`, same run as A–G)
+
+```
+== H: the carried machine_frame recipe crafts (ili/g g/ili) ==
+  machine_frame pattern -> 'rftoolsbase:machine_frame x1'
+== I: infused_diamond crafts (sss/sds/sss, 8 shards + diamond) ==
+  infused_diamond pattern -> 'rftoolsbase:infused_diamond x1'
+  parsed infused_diamond inventory entry: [{"count":1,"item":"rftoolsbase:infused_diamond","slot":8}]
+  parsed infused_diamond components field: ''
+== J: infused_enderpearl crafts (sss/sos/sss, 8 shards + ender pearl) ==
+  infused_enderpearl pattern -> 'rftoolsbase:infused_enderpearl x1'
+== K: information_screen crafts (---/rAr), places, reads back exact id+state ==
+  information_screen pattern -> 'rftoolsbase:information_screen x1'
+  placed screen read back: {"block":"rftoolsbase:information_screen","loaded":true,"pos":[202,101,-12],"state":"rftoolsbase:information_screen[facing=west]"}
+  parsed screen state: 'rftoolsbase:information_screen[facing=west]' facing: 'west'
+  neighbouring cell read back: {"block":"minecraft:air",...,"state":"minecraft:air"}
+PASS: …
+EXIT:0
+```
+
+### Coverage at this pin (0.2.3)
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` block + BE + menu/tooltip | **tested** — A–G same run (600/301/482 FE curve, level-256 refusal, non-shard control, placed-item seeding) |
+| `machine_frame` recipe | **tested** — H: crafts x1 in a real table, ingredients consumed; stone-centre control crafts nothing |
+| `machine_base` / `dimensionalshard` recipes | **partly tested** — `machine_base` crafted and consumed by K; the brick recipe (`machine_infuser`) and the shard recipe are carried, ids present |
+| `infused_diamond` / `infused_enderpearl` | **tested** — I/J: x1 each from 8 shards + diamond/pearl, every ingredient consumed, parsed inventory entry (id, count 1, components field empty — plain materials as in the jar) |
+| `information_screen` block/item | **tested (placement)** — K: recipe crafts x1, placed from its item, `ctl block` reads back exact id + `facing=west` state, neighbouring cell reads `minecraft:air` |
+| `information_screen` dynamic readout (powercell/RF-FE display, wrench modes) | **blocked(no-neighbour-energy-read)** — no SDK handle reads a neighbour's energy buffer at `11cd443`; no powercell surface in this port |
+| shard ores/worldgen, `security_manager` (unregistered in 1.21), tools, Patchouli guide | **not ported** (gap list above, worldgen-last) |
+
+### Changelog 0.2.3
+
+Re-cut at Horizon `11cd443` (+0 removals, `package_format` 6, mixins
+`e59da909` unchanged) and carries the gap-12 family: the `information_screen`
+panel (recipe `---`/`rAr`, jar blockstate/model/textures, drops itself) and
+the `infused_diamond` / `infused_enderpearl` materials (8 dimensional shards
+around a diamond or an ender pearl), each proven crafted in a real table on
+the recut bytes with ingredients consumed. The screen's dynamic powercell
+readout stays blocked (no neighbour-energy read at this pin). Version 0.2.3;
+runtime unchanged (22 tests green).
+
+### Next slice
+
+**The tool items (`smartwrench`, `smartwrench_select`, `filter_module`,
+`crafting_card`, `tablet`, `tablet_filled`, `manual`) — gate-first.** They are
+the largest remaining non-worldgen family (gap 12's tail) and fit the same
+`machines` tier if their use-hooks exist at the then-pin. Gate each jar
+recipe/use surface first (absent surface → `blocked(symbol)` per item, no
+inert carries). The in-game assertion that would prove the first carried
+tool: craft `rftoolsbase:smartwrench` from its jar recipe in a real table
+(assert result id/count x1 and every ingredient consumed), then use it on the
+placed `rftoolsbase:machine_infuser` at `[202, 101, 0]` and read back the
+`/rftoolsbase info` nonce line parsed exact (energy/infusing/infused numbers
+unchanged, wrench stack still present) — with the same use on a stone block
+as the no-effect control.

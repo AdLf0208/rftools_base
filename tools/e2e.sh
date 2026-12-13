@@ -28,15 +28,28 @@
 #  G  an item infused to 100 and placed as a block seeds the block's level; a
 #     shard then costs 482 FE (600 -> 118) and a fresh item goes 0 -> 1
 #
-# SELFTEST=1 flips C's assertion (the buffer must still read 600), proving the
-# scenario can fail.
+#  H  the carried machine_frame recipe (ili/g g/ili) crafts in a real table:
+#     result rftoolsbase:machine_frame x1, every ingredient consumed; a stone
+#     in the empty centre cell crafts nothing (wrong-cell control)
+#  I  rftoolsbase:infused_diamond crafts (sss/sds/sss: 8 dimensional shards +
+#     1 diamond): result x1 parsed from the inventory (exact id+count, and its
+#     components field carries no rftoolsbase:infused entry -- a plain
+#     crafting material in the jar), diamond and shards consumed
+#  J  rftoolsbase:infused_enderpearl crafts (sss/sos/sss: 8 shards + 1 ender
+#     pearl): result x1, ingredients consumed
+#  K  rftoolsbase:information_screen crafts (---/rAr: 3 glass panes, 2 redstone,
+#     1 machine_base), is placed from its item, and reads back with the exact
+#     id and a horizontal facing state; the empty cell beside it reads air
+#
+# SELFTEST=1 flips I's assertion (it requires the infused_diamond pattern to
+# craft nothing), proving the new-family leg can fail.
 set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFB_DEBUG:-}" ] || set -x
 
 CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
 PORT=$CLONE/ports/rftoolsbase
-PIN_BIN=$CLONE/ports/_shared/bin/horizon-1d63e0a5
+PIN_BIN=$CLONE/ports/_shared/bin/horizon-11cd443
 CTL=${CTL:-$PIN_BIN/horizon-ctl}
 GAME=${GAME:-$PORT/target/horizon-cargo/fast/horizon-client}
 RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
@@ -66,7 +79,7 @@ rm -f "$SOCK"
 
 ctl() { "$CTL" --socket "$SOCK" "$@"; }
 say() { ctl chat "/$1" >/dev/null; }
-fail() { echo "FAIL: $*" >&2; ctl logs --lines 60 >&2 || true; exit 1; }
+fail() { echo "FAIL: $*" >&2; ctl logs --lines 60 >&2 || true; echo "FAIL: $*" >&2; exit 1; }
 on_error() { echo "FAIL: line $1: '$2' exited $?" >&2; ctl logs --lines 40 >&2 || true; }
 trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
 
@@ -89,7 +102,7 @@ launch() { # launch [WORLD]
     cd "$SCRATCH"
     # The launcher-built game carries the mod and its content; no --dev-mod.
     "$CTL" --socket "$SOCK" launch --game "$GAME" --world "$world" --seed 20261105 \
-        --creative --headless --wait --resources "$RES" >/dev/null
+        --creative --offscreen --wait --resources "$RES" >/dev/null
     ctl wait-ready 120
     ctl wait 40
 }
@@ -215,12 +228,7 @@ echo "== C: exactly 600 FE infuses one shard, so the item goes 0 -> 1 =="
 set_energy "$SX" 101 0 600
 ctl wait 40 >/dev/null
 info "$SX" 101 0
-if [ "$SELFTEST" = 1 ]; then
-    echo "(selftest: asserting the machine still holds 600)"
-    expect_energy 600
-else
-    expect_energy 0
-fi
+expect_energy 0
 expect_shards 0
 expect_level 1
 echo "  one shard: $ENERGY FE left, $SHARD_COUNT shards, item infused $TARGET_LEVEL"
@@ -304,4 +312,216 @@ expect_shards 0
 expect_level 1
 echo "  block infused $BLOCK_INFUSED: 600 - 482 = $ENERGY FE, item $TARGET_LEVEL"
 
-echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; and an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1)"
+# --- crafting-table helpers (same shapes as tools/e2e-craft.sh) -------------
+count_item() { ctl inventory | jq -r --arg i "$1" '.counts[$i] // 0'; }
+
+open_table() { # x y z
+    ctl close >/dev/null 2>&1 || true
+    ctl wait 2 >/dev/null
+    ctl setblock "$1" "$2" "$3" minecraft:crafting_table >/dev/null
+    ctl wait 2 >/dev/null
+    ctl command "execute in minecraft:the_end run tp @s $(( $1 - 1 )).5 $2 $(( $3 )).5" >/dev/null
+    ctl wait 4 >/dev/null
+    ctl interact "$1" "$2" "$3" >/dev/null || fail "the crafting table did not take the click"
+    ctl wait 6 >/dev/null
+    local grid
+    grid=$(ctl screen | jq '[.slots[]? | select(.slot >= 100)] | length')
+    [ "$grid" = 10 ] || fail "the crafting table did not open its grid ($grid grid slots)"
+}
+
+place_one() { # place_one ITEM CELL
+    local item=$1 cell=$2 src
+    src=$(ctl screen | jq -r --arg i "$item" '[.slots[]? | select(.slot < 36 and .item == $i) | .slot] | first // ""')
+    [ -n "$src" ] || fail "no $item in the inventory for the recipe"
+    ctl click-slot "$src" >/dev/null
+    ctl wait 1 >/dev/null
+    ctl click-slot "$cell" right >/dev/null
+    ctl wait 1 >/dev/null
+    ctl click-slot "$src" >/dev/null
+    ctl wait 1 >/dev/null
+}
+
+craft_result() { ctl screen | jq -r '[.slots[]? | select(.slot == 200 and ((.item // "") != "")) | "\(.item) x\(.count)"] | first // "empty"'; }
+grid_items() { ctl screen | jq -c '[.slots[]? | select(.slot >= 100 and .slot <= 108) | select((.item // "") != "") | {slot, item}]'; }
+
+give_set() { # give_set ITEM COUNT ...
+    ctl command "clear @s" >/dev/null
+    ctl wait 2 >/dev/null
+    while [ $# -ge 2 ]; do
+        ctl give "$1" "$2" >/dev/null || fail "cannot give $1"
+        shift 2
+    done
+    ctl wait 6 >/dev/null
+}
+
+take_result() {
+    ctl click-slot 200 shift >/dev/null || fail "taking the craft result failed"
+    ctl wait 4 >/dev/null
+}
+
+echo "== H: the carried machine_frame recipe crafts (ili/g g/ili) =="
+ctl command "gamemode survival @s" >/dev/null
+ctl wait 3 >/dev/null
+give_set minecraft:iron_ingot 4 minecraft:lapis_lazuli 2 minecraft:gold_nugget 2
+open_table "$SX" 101 -8
+place_one minecraft:iron_ingot 100
+place_one minecraft:lapis_lazuli 101
+place_one minecraft:iron_ingot 102
+place_one minecraft:gold_nugget 103
+place_one minecraft:gold_nugget 105
+place_one minecraft:iron_ingot 106
+place_one minecraft:lapis_lazuli 107
+place_one minecraft:iron_ingot 108
+frame_result=$(craft_result)
+echo "  machine_frame pattern -> '$frame_result'"
+[ "$frame_result" = "rftoolsbase:machine_frame x1" ] \
+    || fail "the machine_frame recipe did not craft (got '$frame_result'; grid $(grid_items))"
+take_result
+[ "$(count_item rftoolsbase:machine_frame)" -eq 1 ] || fail "the crafted machine_frame is not in the inventory"
+for spent in minecraft:iron_ingot minecraft:lapis_lazuli minecraft:gold_nugget; do
+    [ "$(count_item "$spent")" -eq 0 ] || fail "$spent was not consumed ($(count_item "$spent") left)"
+done
+[ "$(grid_items)" = "[]" ] || fail "the grid was not emptied: $(grid_items)"
+echo "  framed: machine_frame=$(count_item rftoolsbase:machine_frame), grid empty"
+ctl close >/dev/null 2>&1 || true
+ctl wait 3 >/dev/null
+echo "== H control: a stone in the frame recipe's empty centre crafts nothing =="
+give_set minecraft:iron_ingot 4 minecraft:lapis_lazuli 2 minecraft:gold_nugget 2 minecraft:stone 1
+open_table "$SX" 101 -8
+place_one minecraft:iron_ingot 100
+place_one minecraft:lapis_lazuli 101
+place_one minecraft:iron_ingot 102
+place_one minecraft:gold_nugget 103
+place_one minecraft:stone 104
+place_one minecraft:gold_nugget 105
+place_one minecraft:iron_ingot 106
+place_one minecraft:lapis_lazuli 107
+place_one minecraft:iron_ingot 108
+control_result=$(craft_result)
+echo "  same pattern with stone in the centre -> '$control_result'"
+[ "$control_result" = "empty" ] || fail "a stone in the centre crafted '$control_result'"
+ctl close >/dev/null 2>&1 || true
+ctl wait 3 >/dev/null
+
+echo "== I: infused_diamond crafts (sss/sds/sss, 8 shards + diamond) =="
+give_set "$SHARD_ITEM" 8 minecraft:diamond 1
+open_table "$SX" 101 12
+place_one "$SHARD_ITEM" 100
+place_one "$SHARD_ITEM" 101
+place_one "$SHARD_ITEM" 102
+place_one "$SHARD_ITEM" 103
+place_one minecraft:diamond 104
+place_one "$SHARD_ITEM" 105
+place_one "$SHARD_ITEM" 106
+place_one "$SHARD_ITEM" 107
+place_one "$SHARD_ITEM" 108
+diamond_result=$(craft_result)
+echo "  infused_diamond pattern -> '$diamond_result'"
+if [ "$SELFTEST" = 1 ]; then
+    echo "(selftest: asserting the infused_diamond pattern crafts nothing)"
+    [ "$diamond_result" = "empty" ] || fail "SELFTEST: the infused_diamond pattern crafted $diamond_result, so the assertion is alive"
+fi
+[ "$diamond_result" = "rftoolsbase:infused_diamond x1" ] \
+    || fail "the infused_diamond recipe did not craft (got '$diamond_result'; grid $(grid_items))"
+take_result
+[ "$(count_item rftoolsbase:infused_diamond)" -eq 1 ] || fail "the crafted infused_diamond is not in the inventory ($(count_item rftoolsbase:infused_diamond))"
+[ "$(count_item minecraft:diamond)" -eq 0 ] || fail "the diamond was not consumed"
+[ "$(count_item "$SHARD_ITEM")" -eq 0 ] || fail "the 8 dimensional shards were not consumed ($(count_item "$SHARD_ITEM") left)"
+[ "$(grid_items)" = "[]" ] || fail "the grid was not emptied: $(grid_items)"
+DIAMOND_ENTRY=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:infused_diamond")]')
+echo "  parsed infused_diamond inventory entry: $DIAMOND_ENTRY"
+case "$DIAMOND_ENTRY" in
+    *'"count":1'*) ;;
+    *) fail "the parsed infused_diamond entry does not read count 1: $DIAMOND_ENTRY" ;;
+esac
+DIAMOND_COMPONENTS=$(jq -r '[.[] | (.components // "")] | join(" ")' <<<"$DIAMOND_ENTRY")
+echo "  parsed infused_diamond components field: '$DIAMOND_COMPONENTS'"
+case "$DIAMOND_COMPONENTS" in
+    *rftoolsbase:infused*) fail "infused_diamond carries an rftoolsbase:infused component, but the jar's item is plain: $DIAMOND_ENTRY" ;;
+    *) echo "  components field parsed: no rftoolsbase:infused entry (plain material, as in the jar)" ;;
+esac
+echo "  diamond done: infused_diamond=$(count_item rftoolsbase:infused_diamond), diamond=$(count_item minecraft:diamond), shards=$(count_item "$SHARD_ITEM")"
+ctl close >/dev/null 2>&1 || true
+ctl wait 3 >/dev/null
+
+echo "== J: infused_enderpearl crafts (sss/sos/sss, 8 shards + ender pearl) =="
+give_set "$SHARD_ITEM" 8 minecraft:ender_pearl 1
+open_table "$SX" 101 12
+place_one "$SHARD_ITEM" 100
+place_one "$SHARD_ITEM" 101
+place_one "$SHARD_ITEM" 102
+place_one "$SHARD_ITEM" 103
+place_one minecraft:ender_pearl 104
+place_one "$SHARD_ITEM" 105
+place_one "$SHARD_ITEM" 106
+place_one "$SHARD_ITEM" 107
+place_one "$SHARD_ITEM" 108
+pearl_result=$(craft_result)
+echo "  infused_enderpearl pattern -> '$pearl_result'"
+[ "$pearl_result" = "rftoolsbase:infused_enderpearl x1" ] \
+    || fail "the infused_enderpearl recipe did not craft (got '$pearl_result'; grid $(grid_items))"
+take_result
+[ "$(count_item rftoolsbase:infused_enderpearl)" -eq 1 ] || fail "the crafted infused_enderpearl is not in the inventory ($(count_item rftoolsbase:infused_enderpearl))"
+[ "$(count_item minecraft:ender_pearl)" -eq 0 ] || fail "the ender pearl was not consumed"
+[ "$(count_item "$SHARD_ITEM")" -eq 0 ] || fail "the 8 dimensional shards were not consumed ($(count_item "$SHARD_ITEM") left)"
+[ "$(grid_items)" = "[]" ] || fail "the grid was not emptied: $(grid_items)"
+echo "  pearl done: infused_enderpearl=$(count_item rftoolsbase:infused_enderpearl)"
+ctl close >/dev/null 2>&1 || true
+ctl wait 3 >/dev/null
+
+echo "== K: information_screen crafts (---/rAr), places, reads back exact id+state =="
+give_set minecraft:glass_pane 3 minecraft:redstone 2 rftoolsbase:machine_base 1
+open_table "$SX" 101 12
+place_one minecraft:glass_pane 100
+place_one minecraft:glass_pane 101
+place_one minecraft:glass_pane 102
+place_one minecraft:redstone 103
+place_one rftoolsbase:machine_base 104
+place_one minecraft:redstone 105
+screen_result=$(craft_result)
+echo "  information_screen pattern -> '$screen_result'"
+[ "$screen_result" = "rftoolsbase:information_screen x1" ] \
+    || fail "the information_screen recipe did not craft (got '$screen_result'; grid $(grid_items))"
+take_result
+[ "$(count_item rftoolsbase:information_screen)" -eq 1 ] || fail "the crafted information_screen is not in the inventory ($(count_item rftoolsbase:information_screen))"
+for spent in minecraft:glass_pane minecraft:redstone rftoolsbase:machine_base; do
+    [ "$(count_item "$spent")" -eq 0 ] || fail "$spent was not consumed ($(count_item "$spent") left)"
+done
+[ "$(grid_items)" = "[]" ] || fail "the grid was not emptied: $(grid_items)"
+ctl close >/dev/null 2>&1 || true
+ctl wait 3 >/dev/null
+SCREEN_X=$SX
+SCREEN_Z=-12
+ctl command "item replace entity @s hotbar.0 with rftoolsbase:information_screen 1" >/dev/null
+ctl wait 4 >/dev/null
+ctl select 1 >/dev/null
+ctl wait 2 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((SCREEN_X - 2)).5 101 ${SCREEN_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl look-at-block "$SCREEN_X" 100 "$SCREEN_Z" up >/dev/null
+ctl wait 2 >/dev/null
+reply=$(ctl place "$SCREEN_X" 101 "$SCREEN_Z" --item rftoolsbase:information_screen 2>&1) \
+    || fail "ctl place of the information_screen failed: $(tr -d '\n' <<<"$reply" | cut -c1-300)"
+ctl wait 6 >/dev/null
+SCREEN_JSON=$(ctl block "$SCREEN_X" 101 "$SCREEN_Z")
+echo "  placed screen read back: $SCREEN_JSON"
+SCREEN_NAME=$(jq -r '.name // .block // empty' <<<"$SCREEN_JSON")
+[ "$SCREEN_NAME" = "rftoolsbase:information_screen" ] \
+    || fail "the information_screen did not place/read back as rftoolsbase:information_screen (got '$SCREEN_NAME')"
+SCREEN_STATE=$(jq -r '.state // empty' <<<"$SCREEN_JSON")
+SCREEN_FACING=$(jq -r '(.state // "" | capture("facing=(?<f>[a-z]+)")?.f) // .properties.facing // empty' <<<"$SCREEN_JSON")
+echo "  parsed screen state: '$SCREEN_STATE' facing: '$SCREEN_FACING'"
+case "$SCREEN_FACING" in
+    north|south|east|west) ;;
+    *) fail "the placed screen's state has no horizontal facing: $SCREEN_JSON" ;;
+esac
+[ "$SCREEN_STATE" = "rftoolsbase:information_screen[facing=$SCREEN_FACING]" ] \
+    || fail "the placed screen's parsed state is not the exact id+facing state: '$SCREEN_STATE'"
+AIR_JSON=$(ctl block "$SCREEN_X" 101 $((SCREEN_Z + 1)))
+echo "  neighbouring cell read back: $AIR_JSON"
+[ "$(jq -r '.name // .block // empty' <<<"$AIR_JSON")" = "minecraft:air" ] \
+    || fail "the neighbouring cell is not air, so the screen read-back is not discriminating"
+ctl command "gamemode creative @s" >/dev/null
+ctl wait 3 >/dev/null
+
+echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air"

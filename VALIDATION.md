@@ -62,3 +62,26 @@ Evidence: `ports/_shared/evidence/rftoolsbase/sdk-0a875da/` and
 | 14 | machine regression | `tools/e2e.sh` on the same game | `e2e-repin-machines.log` | `PASS` + `EXIT:0` |
 | 15 | machine selftest | `SELFTEST=1 tools/e2e.sh` | `e2e-repin-machines-selftest.log` | `FAIL` + `EXIT:1` |
 | 16 | log gate | `check-e2e-logs.py rftoolsbase-e2e rftoolsbase --strict` | — | `logs=11 ok=11` |
+
+## Recut to `11cd443` + information screen / infused chain — 0.2.3 (2026-12-13)
+
+Horizon **`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`** / mixins
+**`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`**, game 26.3. `BUILD_LOCAL` unset
+forwarded first per step; scoped-local only after a logged forwarded failure
+on that exact step (`sdk-build-forwarded1.log` step=build, fits step, e2e
+step — see `repin-gate.log`). Evidence:
+`ports/_shared/evidence/rftoolsbase/repin-11cd443/`.
+
+| # | Step | Command | Evidence | Result |
+|---|---|---|---|---|
+| 1 | repin census | surface diff both pins + `uses.json` hashes | `repin-gate.log` | 749→819 hooks, **0 removals**, 0 hash-changed uses |
+| 2 | tests | `cargo test` (forwarded) | `sdk-test-forwarded.log` | **22 passed** |
+| 3 | clippy | `cargo clippy --all-targets -- -D warnings` (forwarded) | `sdk-clippy.log` | exit 0 |
+| 4 | fmt | `cargo fmt --check` (forwarded) | `sdk-fmt.log` | `FMT_EXIT:0` |
+| 5 | package ×2 | `cargo horizon-mod build` (forwarded) | `sdk-build-forwarded2.log`, `sdk-build2.log` | **54,639 B**, `c9a11118…fbf0a`, 74 entries, byte-identical |
+| 6 | registry check | `cargo horizon-mod check` (forwarded) | `sdk-check.log` | `CHECK_EXIT:0` |
+| 7 | fits | `cargo horizon-mod fits --build 11cd443` (scoped-local) | `sdk-fits.log` | `11cd443 made for` |
+| 8 | gate | `verify-sdk-package.py rftoolsbase` | `verify-sdk-package.log` | **1/1** |
+| 9 | red (recut-only) | e2e H–K against the recut-only game | `e2e-recutonly-red.log` | I crafts `empty`, `FAIL` + `EXIT:1` |
+| 10 | green | `tools/e2e.sh` A–K, one run | `e2e.log` | **PASS** + `EXIT:0` |
+| 11 | selftest | `SELFTEST=1 tools/e2e.sh` | `e2e-selftest.log` | **FAIL** at I + `EXIT:1` |

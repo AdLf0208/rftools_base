@@ -71,3 +71,35 @@ new data slots (`infusing`, block `infused`) become text.
   `rftoolsbase:dimensionalshard`.
 - Four recipes, four advancements, one loot table, one pickaxe tag, four
   convention tags, one creative tab.
+
+## Slice 2 (0.2.3, pin `11cd443`): information screen + infused materials
+
+Carried from the same jar, byte for byte: the `information_screen` blockstate
+(four `facing` variants) and its `flatblock` parent model, the block and item
+models of the screen and of both infused items, and the four textures
+(`block/information_screen`, `block/top`, `item/infuseddiamond`,
+`item/infusedenderpearl`). Written for 26.3, following the slice-1 patterns:
+the three item definitions, the screen's block declaration (`carved_pumpkin`
+template — horizontal `facing`, no menu — with a thin panel shape per facing
+and the machine family's iron properties), the two infused item declarations
+(`stick` template), the three recipes in 26.3 ingredient form
+(`information_screen`: `#c:glass_panes` ×3 / redstone ×2 / `machine_base`;
+`infused_diamond`: 8 shards + diamond; `infused_enderpearl`: 8 shards +
+`#c:ender_pearls`), the screen's loot table (the jar's, plus the singular
+`survives_explosion` condition slice 1 adopted), the three recipe
+advancements (the jar's), the two new convention tags (`c:glass_panes` with
+the 17 vanilla panes, `c:ender_pearls`), the creative-tab entries, the
+pickaxe tag and the lang lines (three names and the screen's two message
+lines, from the jar).
+
+The screen's dynamic readout (upstream renders an adjacent powercell's or
+RF/FE block's information) is **not** carried: this pin has no handle to read
+a neighbour's energy buffer and this port has no powercell surface, so the
+block is the carried panel only. Recorded in `notes.md` as
+`blocked(no-neighbour-energy-read)`.
+
+- One more block: `rftoolsbase:information_screen`.
+- Two more items: `rftoolsbase:infused_diamond`, `rftoolsbase:infused_enderpearl`
+  (plain crafting materials in the jar — no data component).
+- Three more recipes and advancements, one more loot table, two more
+  convention tags; creative tab and pickaxe tag extended.

@@ -1,5 +1,6 @@
 {
   "values": [
-    "rftoolsbase:machine_infuser"
+    "rftoolsbase:machine_infuser",
+    "rftoolsbase:information_screen"
   ]
 }

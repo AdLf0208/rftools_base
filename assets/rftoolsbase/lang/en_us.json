@@ -1,5 +1,10 @@
 {
+  "block.rftoolsbase.information_screen": "Information Screen",
   "block.rftoolsbase.machine_infuser": "Machine Infuser",
+  "item.rftoolsbase.infused_diamond": "Infused Diamond",
+  "item.rftoolsbase.infused_enderpearl": "Infused Enderpearl",
+  "message.rftoolsbase.information_screen.gold": "This block can also display power information about any block that supports RF/FE",
+  "message.rftoolsbase.information_screen.header": "Place this block on a powercell to display information about that cell. Right click with a wrench to change modes",
   "item.rftoolsbase.dimensionalshard": "Dimensional Shard",
   "item.rftoolsbase.machine_base": "Machine Base",
   "item.rftoolsbase.machine_frame": "Machine Frame",

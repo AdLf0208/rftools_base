@@ -4,7 +4,10 @@
     "rftoolsbase:machine_infuser",
     "rftoolsbase:machine_frame",
     "rftoolsbase:machine_base",
-    "rftoolsbase:dimensionalshard"
+    "rftoolsbase:dimensionalshard",
+    "rftoolsbase:information_screen",
+    "rftoolsbase:infused_diamond",
+    "rftoolsbase:infused_enderpearl"
   ],
   "title": "itemGroup.rftoolsbase"
 }

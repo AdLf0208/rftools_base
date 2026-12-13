@@ -1,0 +1,55 @@
+{
+  "template": "minecraft:carved_pumpkin",
+  "properties": {
+    "explosion_resistance": 2.0,
+    "hardness": 2.0,
+    "occludes": false,
+    "requires_tool": true,
+    "sounds": "minecraft:iron_block"
+  },
+  "shapes": {
+    "property": "facing",
+    "values": {
+      "north": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          0.1875
+        ]
+      ],
+      "south": [
+        [
+          0.0,
+          0.0,
+          0.8125,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "west": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.1875,
+          1.0,
+          1.0
+        ]
+      ],
+      "east": [
+        [
+          0.8125,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    }
+  }
+}

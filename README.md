@@ -17,8 +17,8 @@ migration are in `notes.md`; the content decisions are in `CONTENT.md`.
 ## Layout (flat SDK package, mod API 0.2)
 
 ```
-horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.2,
-                                   api 0.2, [native] 0a875da / e59da90
+horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.3,
+                                   api 0.2, [native] 11cd443 / e59da90
 Cargo.toml                         one crate; horizon-mod-api from .horizon/sdk/
 src/lib.rs                         the one impl Hooks (register, component_types, commands),
                                    the machine and item Parts, and 7 glue tests
@@ -47,6 +47,11 @@ build tools are kept as evidence in
   the infusion readouts.
 - `rftoolsbase:machine_frame`, `rftoolsbase:machine_base`,
   `rftoolsbase:dimensionalshard` and the four recipes that build the chain.
+- `rftoolsbase:information_screen` (the flat facing panel; its dynamic
+  powercell readout is not ported — no neighbour-energy read surface at this
+  pin, see `notes.md`), and the `rftoolsbase:infused_diamond` /
+  `rftoolsbase:infused_enderpearl` materials (8 shards around a diamond or an
+  ender pearl).
 
 ## Build
 
@@ -58,7 +63,7 @@ CARGO_INCREMENTAL=0 cargo clippy --all-targets -- -D warnings
 cargo fmt --check                       # not --all: that reads the fetched SDK
 rm -f Cargo.lock && cargo horizon-mod build && cp target/horizon-mod/rftoolsbase.hmod .
 cargo horizon-mod check rftoolsbase.hmod
-cargo horizon-mod fits rftoolsbase.hmod --build 0a875da
+cargo horizon-mod fits rftoolsbase.hmod --build 11cd443
 ```
 
 Every compile/test/check step goes through the campaign registry with
