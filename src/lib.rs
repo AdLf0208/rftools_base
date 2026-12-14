@@ -31,7 +31,8 @@ use runtime::{
     CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_MENU_ROWS, FILTER_MENU_SLOTS,
     FILTER_MODE_SLOT, FilterAction, FilterData, FilterEntry, FilterMode, FilterTarget,
     INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine, MachineSnapshot, WrenchMode, add_filter_entry,
-    card_store, pickup_applies, remove_filter_entry, toggle_filter_mode, wrench_toggle,
+    add_filter_stack, card_store, pickup_applies, remove_filter_entry, toggle_filter_mode,
+    wrench_toggle,
 };
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
@@ -763,9 +764,11 @@ fn open_filter_view(
 /// A click in a tracked filter view edits only the module stack the view
 /// was opened for (upstream `GuiFilterModule` writes the held stack and
 /// syncs): the mode slot toggles the mode (`updateSettings`), an entry
-/// display slot removes that entry (`removeSelection`), and every other
-/// click — an empty display slot, the player's own inventory, another
-/// mod's window — leaves everything untouched.
+/// display slot removes that entry (`removeSelection`), and a filled
+/// player-inventory slot adds its stack (`slotClicked`, copy semantics —
+/// the clicked stack stays with the player). Every other click — an
+/// empty display or player slot, the module's own slot, another mod's
+/// window — leaves everything untouched.
 fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
     let Some((window, bound_slot)) = filter_menus()
         .lock()
@@ -784,15 +787,19 @@ fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
     let Some(menu) = host.menu(event.uuid, window) else {
         return;
     };
-    let Some(MenuSlotBacking::Native(index)) = menu.slot_backing(host, slot) else {
+    let Some(backing) = menu.slot_backing(host, slot) else {
         return;
     };
     let Some(player) = host.player(event.uuid) else {
         return;
     };
-    let Some((_, mut stack)) = player
-        .inventory_slots(&*host)
-        .and_then(|slots| slots.into_iter().find(|(at, _)| *at == bound_slot))
+    let Some(inventory) = player.inventory_slots(&*host) else {
+        return;
+    };
+    let Some((_, mut stack)) = inventory
+        .iter()
+        .find(|(at, _)| *at == bound_slot)
+        .map(|(_, stack)| (bound_slot, stack.clone()))
     else {
         return;
     };
@@ -800,20 +807,45 @@ fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
         return;
     }
     let data = filter_from_stack(&stack);
-    let (edited, line) = if index == FILTER_MODE_SLOT {
-        let Some(toggled) = toggle_filter_mode(&data) else {
-            return;
-        };
-        let line = format!("Filter mode: {}", toggled.mode.name());
-        (toggled, line)
-    } else {
-        let Some(removed_id) = data.entries.get(index).map(|(id, _)| id.clone()) else {
-            return;
-        };
-        let Some(edited) = remove_filter_entry(&data, index) else {
-            return;
-        };
-        (edited, format!("Filter entry removed: {removed_id}"))
+    let (edited, line) = match backing {
+        MenuSlotBacking::Native(index) if index == FILTER_MODE_SLOT => {
+            let Some(toggled) = toggle_filter_mode(&data) else {
+                return;
+            };
+            let line = format!("Filter mode: {}", toggled.mode.name());
+            (toggled, line)
+        }
+        MenuSlotBacking::Native(index) => {
+            let Some(removed_id) = data.entries.get(index).map(|(id, _)| id.clone()) else {
+                return;
+            };
+            let Some(edited) = remove_filter_entry(&data, index) else {
+                return;
+            };
+            (edited, format!("Filter entry removed: {removed_id}"))
+        }
+        MenuSlotBacking::Player(at) => {
+            if at > 35 || at == usize::try_from(bound_slot).unwrap_or(usize::MAX) {
+                return;
+            }
+            let at = u32::try_from(at).unwrap_or(u32::MAX);
+            let Some(clicked) = inventory.iter().find(|(slot, _)| *slot == at) else {
+                return;
+            };
+            let clicked_id = clicked.1.item().id(&*host);
+            if clicked_id == FILTER_MODULE {
+                return;
+            }
+            let clicked_count = clicked.1.count();
+            let Some(edited) = add_filter_stack(&data, &clicked_id, clicked_count) else {
+                return;
+            };
+            (
+                edited,
+                format!("Filter entry added: {clicked_id} x{clicked_count}"),
+            )
+        }
+        _ => return,
     };
     if !write_filter(&mut stack, &edited) {
         return;

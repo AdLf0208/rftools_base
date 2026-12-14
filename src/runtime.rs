@@ -471,6 +471,29 @@ pub fn remove_filter_entry(data: &FilterData, index: usize) -> Option<FilterData
     Some(FilterData::new(data.mode, entries))
 }
 
+/// Add a clicked player-inventory stack to a filter (upstream
+/// `GuiFilterModule.slotClicked`: a filled slot clicked in the GUI
+/// enters the held module's data, the player stack itself unconsumed;
+/// this port merges the clicked count like a capture instead of
+/// upstream's count-1 copy — see the gate log). An empty slot — no id,
+/// air, or a zero count — and a new id on a full filter add nothing and
+/// return `None`, so the click writes nothing.
+#[must_use]
+pub fn add_filter_stack(data: &FilterData, id: &str, count: u32) -> Option<FilterData> {
+    if id.is_empty() || id == "minecraft:air" || count == 0 {
+        return None;
+    }
+    let mut merged = data.clone();
+    if let Some((_, total)) = merged.entries.iter_mut().find(|(seen, _)| seen == id) {
+        *total += count;
+    } else if merged.entries.len() < FILTER_MENU_SLOTS {
+        merged.entries.push((id.to_owned(), count));
+    } else {
+        return None;
+    }
+    Some(merged)
+}
+
 /// What a Filter Module item carries: its mode and its captured entries
 /// (jar `FilterModuleData`, reduced to the id set this slice captures).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1114,6 +1137,62 @@ mod tests {
         let kept_mode = remove_filter_entry(&blacklisted, 1).expect("a blacklisted entry removes");
         assert_eq!(kept_mode.mode, FilterMode::Blacklist);
         assert_eq!(kept_mode.title(), "Mode: Blacklist (1 entry)");
+    }
+
+    #[test]
+    fn a_player_slot_click_adds_the_clicked_stack_count_to_the_filter() {
+        // Upstream GuiFilterModule.java:231-245 `slotClicked` adds the
+        // clicked filled slot's stack; this port merges the clicked
+        // count into the entry (its capture model), mode intact.
+        let one = FilterData::new(
+            FilterMode::Whitelist,
+            vec![("minecraft:diamond".to_owned(), 5)],
+        );
+        let added = add_filter_stack(&one, "minecraft:emerald", 5)
+            .expect("a clicked emerald stack joins the filter");
+        assert_eq!(added.mode, FilterMode::Whitelist);
+        assert_eq!(
+            added.entries,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ]
+        );
+        assert_eq!(added.title(), "Mode: Whitelist (2 entries)");
+        let merged = add_filter_stack(&added, "minecraft:emerald", 2)
+            .expect("a second emerald click merges into the same entry");
+        assert_eq!(
+            merged.entries,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 7),
+            ]
+        );
+        let fresh = add_filter_stack(&FilterData::default(), "minecraft:diamond", 1)
+            .expect("a filled slot click on a fresh filter still adds at the pure level");
+        assert_eq!(fresh.entries, vec![("minecraft:diamond".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn a_player_slot_click_on_an_empty_slot_changes_nothing() {
+        // An empty clicked slot (no stack), air, or a zero count adds
+        // nothing; a full filter takes no new distinct entry but still
+        // merges into an existing one.
+        let one = FilterData::new(
+            FilterMode::Whitelist,
+            vec![("minecraft:diamond".to_owned(), 5)],
+        );
+        assert_eq!(add_filter_stack(&one, "", 0), None);
+        assert_eq!(add_filter_stack(&one, "minecraft:air", 3), None);
+        assert_eq!(add_filter_stack(&one, "minecraft:emerald", 0), None);
+        let full = FilterData::new(
+            FilterMode::Whitelist,
+            (0..FILTER_MENU_SLOTS)
+                .map(|index| (format!("minecraft:item{index}"), 1))
+                .collect(),
+        );
+        assert_eq!(add_filter_stack(&full, "minecraft:emerald", 1), None);
+        assert!(add_filter_stack(&full, "minecraft:item0", 2).is_some());
     }
 
     #[test]

@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.11**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.12**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -2159,5 +2159,125 @@ empty player slot and the same sequence on a fresh module change
 nothing parsed; phases M, Q, R and S unchanged exact in the same run;
 SELFTEST_S2 inverts the addition and fails naming the observed entry.
 Re-measure `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module GUI entry-add click (2026-12-15, 0.2.12)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/filterentryadd-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`
+(neighbour names are signal/shape handles and the removal hook only),
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `GuiFilterModule.java:231-245` (`slotClicked` adds a clicked
+filled slot stack; sneak adds tags), `:255-259` (sync after edit);
+`FilterModuleInventory.java:47-56` (`addStack` copies the stack at
+count 1, no-op if the same item and components are already present);
+`FilterModuleContainer.java:38-48` (player inventory slots are
+ordinary container slots; only the held module slot is special).
+Routed slots named: Player backing inventory 0..=35 excluding the
+bound module slot routes the add click (the framedblocks applicator
+precedent, `hook:menu_clicked` plus `MenuRef::slot_backing`, read the
+clicked stack from the player inventory at hook time); an empty
+player slot routes nothing; Native 26 (mode) and Native 0..=25
+(remove) unchanged. Cursor semantics were measured by the leg, not
+assumed: the clicked emerald stack read x5 in player slot 0 before
+and after the add click, so the native menu moved nothing and the
+copy semantics hold in game. Deviation recorded in the gate: upstream
+`addStack` forces count 1 and ignores duplicates; this port merges
+the clicked count, matching its capture model (diamond x5 entries),
+as the brief asserts.
+
+### Ladder (pin `7ec3f5b`; forwarded first per step)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/filterentryadd-gate/`
+(gate: `gate.log`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`add_filter_stack` missing) |
+| test | forwarded | **50 passed**, 0 failed (48 baseline + 2 add tests) |
+| clippy | forwarded (`lint` step) | exit 0, 0 warnings |
+| fmt | forwarded `--check` | `FMT_OK` |
+| build x2 | forwarded, stale lock deleted first | **88,484 B**, SHA-256 `0d52f80042a0b05784036315264291f2b3208d497140b732691921aa6024b70d`, byte-identical (`CMP_IDENTICAL`), 96 entries, no packed Cargo.lock |
+| check + fits | forwarded, SDK base = `7ec3f5b` channel | `rftoolsbase 0.2.12 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (50 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **failed** exit 7 (no far-side nightly/MC) → pin-built calls-aware launcher, local slot step=build | `native-7ec3f5b-8ad66bfce7ae`, rftoolsbase 0.2.12 only, exit 0 |
+| e2e | forwarded **failed** EXIT:127 (far-side path) → scoped-local step=e2e only | A-T **PASS**, `EXIT:0` |
+| e2e SELFTEST_S2 | scoped-local | **FAIL** at T naming the observed merged entry, `EXIT:1` |
+
+### In-game transcript (quoted from `e2e-final.log`, same run as A-S)
+
+```
+== T fresh control: an empty player-slot click on a fresh module stores nothing ==
+  fresh filter entry after the empty player click (parsed): [{"count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  fresh view title after the empty player click (parsed): 'Mode: Whitelist (0 entries)'
+== T: filter GUI entry-add click (emerald player slot merges back into the filter) ==
+  player emerald stacks before the add click (parsed): [{"count":5,"item":"minecraft:emerald","slot":0}]
+  parsed emerald player screen slot: 0
+  filter entry after the add click (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:5,id:\"minecraft:diamond\"},{count:5,id:\"minecraft:emerald\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  view title after the add click (parsed): 'Mode: Whitelist (2 entries)'
+  parsed add line: 'Filter entry added: minecraft:emerald x5'
+  player emerald stacks after the add click (parsed, cursor measurement): [{"count":5,"item":"minecraft:emerald","slot":0}]
+  filter entry after the empty player click (parsed): [merged entry unchanged exact]
+  add done: emerald player click merged exactly x5 (component, title, line and slots), empty player click inert exact
+PASS: …
+EXIT:0
+```
+
+Vision: `rftoolsbase-filter-add-screen.png` (copied into the evidence
+folder) was opened and read — the view titled `Mode: Whitelist
+(2 entries)` with diamond and emerald in its first slots, the emerald
+x5 stack still in the player inventory first slot, and the add line
+in chat, matching the parsed assertions in the same run.
+
+SELFTEST_S2=1 (harness exact form; `SELFTEST=1` fails at R and
+`SELFTEST_S=1` at S, both before T): `FAIL: SELFTEST: the GUI
+entry-add click merged minecraft:emerald x5 into the held module, so
+the assertion is alive (observed …diamond x5 + emerald x5 Whitelist…)`
++ `EXIT:1` (`e2e-selftest-s2.log`).
+
+### Coverage at this pin (0.2.12)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` GUI entry-add click | **tested** — T same run: after the S removal (diamond only, title `Mode: Whitelist (1 entry)`), clicking the filled emerald player slot merges exactly x5 (parsed component diamond x5 + emerald x5, mode unchanged, title `Mode: Whitelist (2 entries)`, line `Filter entry added: minecraft:emerald x5`, two-slot view exact); clicked stack unconsumed (emerald x5 slot 0 before and after, measured); empty player slot inert exact on the captured module and on a fresh module; screenshot read and matching; SELFTEST_S2 EXIT:1 |
+| `filter_module` GUI entry-remove click, mode toggle, capture, sneak-click-a-block entry | **tested** — S/R/M/Q same run, unchanged exact |
+| `filter_module` editable GUI (tags, NBT/damage/component/mod choices), non-chest inventories | **not ported** — entry add/remove and mode toggle only; upstream sneak-for-tags on slotClicked stays unported |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.12
+
+Adds the Filter Module GUI entry-add click at Horizon 7ec3f5b.
+Clicking a filled player inventory slot while the filter view is open
+merges that stack into the held module, proven in game after the
+entry-remove leg: the emerald stack merges back at its clicked count
+(parsed component diamond and emerald entries exact with the Whitelist
+mode unchanged, view title naming two entries, add line exact) while
+the clicked stack itself stays in the player inventory at the same
+count, and empty player slot clicks on both the captured and a fresh
+module store nothing. The three standing blocked rows were
+re-measured at 7ec3f5b and stand. Version 0.2.12; 50 tests green.
+
+### Next slice
+
+**Filter Module GUI tag toggle (sneak-click entry adds the tag form)** —
+upstream `slotClicked` sneak branch (`GuiFilterModule.java:236-240`:
+sneak adds the clicked stack item tags instead of the stack) is the
+remaining entry-edit route. Gate first: whether the pin menu-click
+surface exposes sneaking state and a tag-membership read for the
+clicked stack at hook time, or records `blocked(symbol)` for the tag
+route. It fits the same machines tier as the next action on the
+existing Filter Part. The in-game assertion: capture phase M, open the
+view, sneak-click a filled player slot holding a known tagged item and
+parse the held module — component gains the tag entry with mode
+unchanged and the title count exact, the plain (non-sneak) click on
+the same slot adds the stack as in phase T, fresh-module and empty
+slot clicks inert exact, phases M/Q/R/S/T unchanged exact in the same
+run, SELFTEST_S3 inverts the tag addition and fails naming the
+observed entry. Re-measure `blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and
 `blocked(no-open-book-handle)` at the then-pin before other work.
