@@ -320,6 +320,13 @@ pub const FILTER_MENU_SLOTS: usize = 27;
 /// asserted slot changes (upstream's Black/White image choice has no
 /// labelled-button equivalent in a native menu; see the gate log).
 pub const FILTER_MODE_SLOT: usize = FILTER_MENU_SLOTS - 1;
+/// The display slot whose click toggles the damage flag in the read view:
+/// the second-to-last slot, beside the mode slot and empty in every
+/// captured view (upstream's damage image choice has no labelled-button
+/// equivalent in a native menu; see the gate log). A filter with 26+
+/// entries renders an entry there and its remove click is shadowed by
+/// the toggle, the same cap class as the mode slot at 27 entries.
+pub const FILTER_DAMAGE_SLOT: usize = FILTER_MENU_SLOTS - 2;
 
 /// How a captured filter set is read by the machines that consume it (jar
 /// patchouli `tools/filtermodule`: whitelist or blacklist, optionally with
@@ -448,11 +455,27 @@ pub fn toggle_filter_mode(data: &FilterData) -> Option<FilterData> {
     if data.entries.is_empty() {
         return None;
     }
-    let mode = match data.mode {
+    let mut toggled = data.clone();
+    toggled.mode = match data.mode {
         FilterMode::Whitelist => FilterMode::Blacklist,
         FilterMode::Blacklist => FilterMode::Whitelist,
     };
-    Some(FilterData::new(mode, data.entries.clone()))
+    Some(toggled)
+}
+
+/// Flip the damage flag (upstream `GuiFilterModule.updateSettings` with
+/// the damage choice: `true` makes damage value must-match, `false`
+/// ignores it; entries and mode untouched). An empty filter has no
+/// entries to match on, so it toggles to `None` and writes nothing,
+/// like the mode toggle.
+#[must_use]
+pub fn toggle_damage_ignore(data: &FilterData) -> Option<FilterData> {
+    if data.entries.is_empty() {
+        return None;
+    }
+    let mut toggled = data.clone();
+    toggled.damage = !toggled.damage;
+    Some(toggled)
 }
 
 /// Remove the entry at a display-slot index (upstream
@@ -466,9 +489,9 @@ pub fn remove_filter_entry(data: &FilterData, index: usize) -> Option<FilterData
     if index >= data.entries.len() {
         return None;
     }
-    let mut entries = data.entries.clone();
-    entries.remove(index);
-    Some(FilterData::new(data.mode, entries))
+    let mut edited = data.clone();
+    edited.entries.remove(index);
+    Some(edited)
 }
 
 /// Add a clicked player-inventory stack to a filter (upstream
@@ -529,13 +552,20 @@ pub struct FilterData {
     pub mode: FilterMode,
     /// The captured entries, first-seen order.
     pub entries: Vec<FilterEntry>,
+    /// Damage must match (`true`) or is ignored (`false`, the default;
+    /// upstream `FilterModuleData.damage`).
+    pub damage: bool,
 }
 
 impl FilterData {
-    /// A module in `mode` holding `entries`.
+    /// A module in `mode` holding `entries`, damage ignored.
     #[must_use]
     pub fn new(mode: FilterMode, entries: Vec<FilterEntry>) -> Self {
-        Self { mode, entries }
+        Self {
+            mode,
+            entries,
+            damage: false,
+        }
     }
 
     /// The read view's title: the jar's `Mode: ` line with the entry count.
@@ -1284,6 +1314,66 @@ mod tests {
             add_filter_tags(&full, &["minecraft:planks".to_owned()]),
             None
         );
+    }
+
+    #[test]
+    fn the_damage_toggle_flips_and_back_preserving_entries_and_mode() {
+        // Upstream GuiFilterModule.java:83-86 damageMode choice, :261-271
+        // updateSettings rebuilds the data keeping stacks/tags/mode;
+        // damage=true is the must-match choice (index 1).
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ],
+        );
+        assert!(!captured.damage);
+        let on = toggle_damage_ignore(&captured).expect("a captured filter toggles damage");
+        assert!(on.damage);
+        assert_eq!(on.mode, captured.mode);
+        assert_eq!(on.entries, captured.entries);
+        assert_eq!(on.title(), captured.title());
+        let back = toggle_damage_ignore(&on).expect("the damage toggle flips back");
+        assert_eq!(back, captured);
+        // The damage click target is the second-to-last display slot.
+        assert_eq!(FILTER_DAMAGE_SLOT, FILTER_MENU_SLOTS - 2);
+        assert_eq!(FILTER_DAMAGE_SLOT + 1, FILTER_MODE_SLOT);
+    }
+
+    #[test]
+    fn the_damage_toggle_on_an_empty_filter_changes_nothing() {
+        // A fresh module has no entries to match on (as the mode
+        // toggle): the click writes nothing.
+        assert_eq!(toggle_damage_ignore(&FilterData::default()), None);
+        assert_eq!(
+            toggle_damage_ignore(&FilterData::new(FilterMode::Blacklist, Vec::new())),
+            None
+        );
+    }
+
+    #[test]
+    fn the_damage_flag_survives_the_other_filter_edits() {
+        // Mode toggle, entry remove, stack add and tag add all preserve
+        // the damage flag (updateSettings keeps the other choices).
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ],
+        );
+        let on = toggle_damage_ignore(&captured).expect("damage on");
+        let flipped = toggle_filter_mode(&on).expect("mode toggles");
+        assert!(flipped.damage);
+        assert_eq!(flipped.mode, FilterMode::Blacklist);
+        let removed = remove_filter_entry(&on, 1).expect("entry removes");
+        assert!(removed.damage);
+        let added = add_filter_stack(&on, "minecraft:redstone", 4).expect("stack adds");
+        assert!(added.damage);
+        let tagged =
+            add_filter_tags(&on, &["minecraft:trim_materials".to_owned()]).expect("tag adds");
+        assert!(tagged.damage);
     }
 
     #[test]
