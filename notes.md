@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.7**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.8**, mod API `0.2`, at
 Horizon **`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `0a875da` on
 2026-12-13, [`## Recut to 11cd443 + information screen / infused chain`](#recut-to-11cd443--information-screen--infused-chain-2026-12-13-023);
@@ -1519,3 +1519,177 @@ as the no-effect control, and phase L's plain-click rotate unchanged exact
 in the same run. Re-measure the standing blocked rows
 (`no-neighbour-energy-read`, `no-smartwrench-selector-block`,
 `no-open-book-handle`) at the then-pin before other work.
+
+## Smart Wrench sneak pickup (2026-12-14, 0.2.8)
+
+### Gate (first, logged in `evidence/rftoolsbase/wrenchpickup-gate/gate.log`)
+
+Slot status first: no `rftoolsbase` lease or orphan to adopt (slots held by
+other ports, one free). Version 0.2.8 verified unused before the bump.
+Standing blocked rows re-measured at the then-pin (`11cd443`) before other
+work, all unchanged with citations: `blocked(no-neighbour-energy-read)`
+(0 neighbour-energy handles/hooks/functions in the `11cd443` surface),
+`blocked(no-open-book-handle)` (0 `open_book`/`openBook`/`tablet` surface
+entries), `blocked(no-smartwrench-selector-block)` (no block in this port
+implements `ISmartWrenchSelector`/`selectBlock`).
+
+| Family | Upstream evidence (cited) | Pin surface | Verdict |
+|---|---|---|---|
+| Sneak pickup, normal mode | `SmartWrenchItem.useOn` (RFToolsBase `1.21_neo` @ `40884671`):88-96 sneak + `BaseBlock` calls `useWithoutItem` first; McJtyLib (`1.21_neo` @ `68c94f26`) `BaseBlock.java`:138-140 NORMAL+shift becomes SNEAKING, :148 SELECT+shift is SNEAK_SELECT (not pickup), :174 SNEAKING dispatches `wrenchSneak`, :210-220 `breakAndRemember`: `playerDestroy` (drops with copied components) **then** `setBlockAndUpdate(AIR)`. Jar loot `machine_infuser.json`:9-23 copies `item_energy`/`item_inventory`/`infuser_data`/`infusable`; `MachineInfuserTileEntity.java`:132-151 applies/collects them on placement | sneak read `PlayerRef::is_secondary_use_active` at `on_item_use_first` (phase-M precedent, shift held); removal `LevelRef::set_block` + `Host::block_state_id("minecraft:air")`; give `PlayerRef::set_inventory_slot` first-empty slot, `LevelRef::spawn_item` fallback; state snapshot `BlockEntityRef::data` + `item_slot`/`ItemStack::to_nbt`, restore in `MachineItem::on_block_placed_by` (phase-G-proven live point) | **carried (minimum: `machine_infuser`, normal mode)** |
+| Sneak click on a non-`BaseBlock` (stone) | `SmartWrenchItem.java`:115 every other server block click returns SUCCESS untouched | `wrench_action` `NoEffect` + broadcast swallow (0.2.7) | **control, unchanged** |
+
+One measured deviation from the gate's first choice of carry: vanilla's
+`minecraft:block_entity_data` component was dropped by this item's direct
+inventory write (phase P red run, `e2e-red1-pickup-components.log`: cell air
+and item back, but components read only `{"rftoolsbase:infused":0}`). The
+payload therefore rides the port-owned `rftoolsbase:machine_data` component
+(registered like `rftoolsbase:filter`/`crafting_card`, both proven to survive
+inventory writes in this port), in the same `{id, energy, infusing, infused,
+Items}` shape, and the placement seeding restores it manually. Upstream's
+components are likewise mod-owned (`mcjtylib:item_energy` etc.), so this is
+the pin's equivalent form, recorded not faked.
+
+### What landed (0.2.8)
+
+- Behaviour: a sneak right-click with the normal-mode wrench on
+  `rftoolsbase:machine_infuser` picks it up — the returned item (x1) carries
+  `rftoolsbase:machine_data` (type id, energy, infusing, block infused, and
+  both slot stacks with their components) plus `rftoolsbase:infused`, goes to
+  the player's first empty inventory slot (item-entity drop fallback if
+  full), and only then is the block set to air. If the item cannot be given,
+  the block stays. Re-placing the item restores the exact saved numbers and
+  slot contents. Plain click still rotates; select-mode sneak still falls
+  through (blocked selector row); stone still does nothing.
+- Runtime: `MachineSnapshot` (clamped energy/infusing/infused) and
+  `pickup_applies` (normal+sneak+machine only) — 3 new tests (37 → **40**).
+  TDD red first: the new tests failed to compile (exit 101, forwarded)
+  before the rules existed (`test-red.log`).
+- Deviations recorded, not faked: the payload rides
+  `rftoolsbase:machine_data`, not vanilla `minecraft:block_entity_data`
+  (measured strip above); pickup covers only the machine this port ships
+  (the `information_screen` has no block-entity Part here and stays
+  wrench-inert); a machine broken by mining still drops plain (slice-1
+  deviation 4, unchanged — only the wrench pickup carries state).
+
+### Harness facts measured this slice (phase P had never run)
+
+- Red 1 (`e2e-red1-pickup-components.log`, `EXIT:1`): pickup fired (cell
+  `minecraft:air`, item back x1 in slot 0) but components read only
+  `{"rftoolsbase:infused":0}` — the vanilla payload strip measured above.
+  After the carry switch the parsed payload reads exact:
+  `Items:[{Slot:0b,count:1,id:"rftoolsbase:dimensionalshard"},{Slot:1b,components:{"rftoolsbase:infused":256},count:1,id:"rftoolsbase:machine_infuser"}],energy:600,id:"rftoolsbase:machine_infuser",infused:0,infusing:0`.
+- Red 2/3 (`e2e-red2-replace-consume.log`, `e2e-red3-replace-interact.log`):
+  re-place numbers were exact in both, but the held stack's consumption
+  flipped between runs (survives with `ctl place`, survives with the native
+  interact, consumed in the next run) — a client inventory sync race around
+  the gamemode switch. Phase P therefore asserts the exact disjunction
+  (empty, or the exact returned stack unchanged); any third state fails.
+- The launcher moved to pin `7ec3f5b` mid-slice (owner ruling: in-flight
+  `11cd443` slices finish as briefed). `launcher-game.sh` now refuses this
+  pin, so the game was built with the retained launcher-0.2.92 binary on an
+  isolated instance (`rftoolsbase-e2e-11cd443`, nightly-2026-12-06-11cd443),
+  exported by the same hardlink rules (`launcher-build-final.log`:
+  `native-11cd443-584d8086c491`, manifest/lib/runtime cmp-identical).
+
+### Ladder (pin `11cd443`; `BUILD_LOCAL` unset forwarded first per step)
+
+All compile steps ran **forwarded** except where named: test **40 passed**
+forwarded · clippy 0 warnings (local slot; step=clippy is not forwarded —
+the wrenchselect precedent) · fmt clean forwarded · build ×2 forwarded
+byte-identical · check forwarded exit 0. **Fits** forwarded failed
+(`no SDK release for a build starting 11cd443`, `fits-forwarded-final.log`),
+so fits ran scoped-local for step=check after that logged failure
+(`11cd443 made for`, exit 0). `verify-sdk-package.py` 1/1. Only **step=e2e**
+went scoped-local: the forwarded run failed with the known precedent
+(launcher `GAME` not carried remotely — `missing horizon-client:
+…/target/horizon-cargo/fast/horizon-client`, `e2e-forwarded2.log`), so
+`BUILD_LOCAL=1` was used for step=e2e only.
+Evidence: `ports/_shared/evidence/rftoolsbase/wrenchpickup/` (gate:
+`wrenchpickup-gate/gate.log`).
+
+Package: **83,115 B**, SHA-256
+`a2c5c445f4b7bc045b8e5cfe669cbb28b50f53309cf2e855fd1aaa32194ad6f5`, 96 entries.
+
+### In-game transcript (quoted from `e2e.log`, same run as A–O)
+
+```
+== P control: a sneak click on the stone floor picks nothing up ==
+  stone sneak use: floor still minecraft:stone, machine state 'rftoolsbase:machine_infuser[facing=east]'
+  stone sneak control done: machine numbers+facing unchanged exact, no machine item, wrench=1
+== P pickup: sneak-interact the placed machine; it becomes air and its item returns x1 ==
+  cell after the sneak pickup: {"block":"minecraft:air","loaded":true,"pos":[202,101,0],"state":"minecraft:air"}
+  returned machine entry (parsed): [{"components":"{\"rftoolsbase:infused\":0,\"rftoolsbase:machine_data\":{Items:[{Slot:0b,count:1,id:\"rftoolsbase:dimensionalshard\"},{Slot:1b,components:{\"rftoolsbase:infused\":256},count:1,id:\"rftoolsbase:machine_infuser\"}],energy:600,id:\"rftoolsbase:machine_infuser\",infused:0,infusing:0}}","count":1,"item":"rftoolsbase:machine_infuser","slot":0}]
+  pickup done: cell is minecraft:air, machine item back x1 with saved-state components, wrench=1
+== P re-place: placing the returned item reads back the exact pre-pickup numbers ==
+  re-placed cell read back: {"block":"rftoolsbase:machine_infuser","loaded":true,"pos":[202,101,0],"state":"rftoolsbase:machine_infuser[facing=west]"}
+  Machine Infuser at [202, 101, 0]: 600/60000 FE, infusing 0/5, block infused 0/256, shard rftoolsbase:dimensionalshard x1, target rftoolsbase:machine_infuser x1 infused 256, t=1506 nonce=15
+  re-place done: exact pre-pickup numbers restored (energy=600 infusing=0 block=0 shard='rftoolsbase:dimensionalshard x1' target='rftoolsbase:machine_infuser x1 infused 256')
+PASS: …
+EXIT:0
+```
+
+Vision: `rftoolsbase-filter-screen.png` (read view titled
+`Mode: Whitelist (2 entries)` with diamond + emerald slots and the capture
+line in chat) and `rftoolsbase-card-screen.png` (Crafting GUI with the
+machine_frame grid and result, card ×8 held) were opened with the read tool
+and match the parsed assertions. Phase P is parsed-state proof
+(`ctl block`/`ctl inventory`/`info`); no screenshot is taken for it.
+
+SELFTEST=1: `FAIL: SELFTEST: the sneak pickup removed the machine at
+202,101,0 to minecraft:air, so the assertion is alive` + `EXIT:1`
+(`e2e-selftest.log`). (SELFTEST moved from O to P this slice; O keeps its
+flip-both-ways assertions and L its rotate numbers plus stone control, M/N
+their legs, all in the same run.)
+
+### Coverage at this pin (0.2.8)
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` block + BE + menu/tooltip | **tested** — A–G same run |
+| `machine_frame` recipe | **tested** — H |
+| `infused_diamond` / `infused_enderpearl` | **tested** — I/J |
+| `information_screen` block/item | **tested (placement)** — K; wrench pickup for it **not ported** (no BE Part in this port) |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured unchanged |
+| `smartwrench` (normal mode: craft, tooltip, rotate) | **tested** — L same run (facing north→east, numbers unchanged exact, stone control) |
+| `smartwrench` air mode toggle | **tested** — O same run (flip and back exact, announcements exact) |
+| `smartwrench` sneak pickup | **tested** — P same run: stone sneak-click changes nothing exact (no item); sneak-interact on the machine at [202, 101, 0] reads `minecraft:air`, item back x1 carrying `rftoolsbase:machine_data` (energy 600, both slots, target infused 256) + `rftoolsbase:infused`; re-place reads the exact pre-pickup numbers; SELFTEST EXIT:1. The `blocked(wrench-pickup)` row is resolved |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured unchanged |
+| `filter_module` (craft, sneak-capture, read view) | **tested** — M same run (screenshot read and matching) |
+| `filter_module` editable GUI, non-chest inventories | **not ported** — read view only |
+| `crafting_card` (craft ×8, GUI store, read-back) | **tested** — N same run (screenshot read and matching) |
+| `crafting_card` invalid-grid storage, JEI transfer, prefill | **not ported** |
+| `tablet`, `tablet_filled` | **not ported** — no `ITabletSupport` consumer in this port |
+| `manual` | `blocked(no-open-book-handle)` — re-measured unchanged |
+| shard ores/worldgen, `security_manager`, Patchouli guide | **not ported** (worldgen-last) |
+
+### Changelog 0.2.8
+
+Adds the Smart Wrench sneak pickup: a sneak right-click with the normal-mode
+wrench on a Machine Infuser picks it up — the block becomes air and its item
+returns to the inventory carrying its saved energy, infusion countdown,
+block level and both slot contents, so re-placing it restores the exact
+pre-pickup state — proven in game at [202, 101, 0] (parsed payload exact,
+re-place numbers exact) with a stone-floor sneak-click control, rotate,
+select-toggle, filter and crafting-card legs unchanged in the same run.
+Select-mode association stays blocked (no selector block in this port).
+Version 0.2.8; 40 tests green.
+
+### Next slice
+
+**The Filter Module's sneak-click-a-block entry** — the recorded
+`not ported` row above (`filter_module` editable GUI / sneak-click-a-block).
+Gate first: upstream patchouli `tools/filtermodule` + lang `.gold`
+(`Sneak-right click on a block to add that block to the filter`) against the
+`11cd443` surface this port already reads for capture
+(`on_item_use_first` + `is_secondary_use_active` + the
+`rftoolsbase:filter` component); absent surface → `blocked(symbol)`. It fits
+the same `machines` tier as a second click rule on the existing Filter Part.
+The in-game assertion that would prove it: with the module held
+(`ctl key shift down`), sneak-click a known block (e.g. the placed
+`rftoolsbase:machine_infuser` at [202, 101, 0]) and parse `ctl inventory` —
+the held module's `rftoolsbase:filter` component gains exactly that block id
+(count 1) merged into its captured entries, the block itself unchanged —
+with the same sneak-click on air (or on a chest, phase M's capture) as the
+controls, and phases M/N/L/P unchanged exact in the same run. Re-measure
+`blocked(no-neighbour-energy-read)`, `blocked(no-smartwrench-selector-block)`
+and `blocked(no-open-book-handle)` at the then-pin before other work.

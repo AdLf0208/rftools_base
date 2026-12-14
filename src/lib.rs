@@ -27,7 +27,7 @@ use mod_api::{
 use runtime::{
     CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FilterAction,
     FilterData, FilterEntry, FilterMode, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine,
-    WrenchMode, card_store, wrench_toggle,
+    MachineSnapshot, WrenchMode, card_store, pickup_applies, wrench_toggle,
 };
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
@@ -39,6 +39,13 @@ const MACHINE_TYPE: &str = "machine_infuser";
 const SHARD_TAG: &str = "rftoolsbase:shards";
 /// mcjtylib's `mcjtylib:infusable` component in the pin's own form.
 const COMPONENT_INFUSED: &str = "rftoolsbase:infused";
+/// The component a sneak pickup's saved machine state travels in (upstream's
+/// `copy_components` set in this port's own form, like `rftoolsbase:infused`):
+/// `{id, energy, infusing, infused, Items}`. Vanilla's
+/// `minecraft:block_entity_data` was measured dropped by this item's direct
+/// inventory write (phase P red run), so the payload rides here and the
+/// placement seeding restores it manually.
+const COMPONENT_MACHINE_DATA: &str = "rftoolsbase:machine_data";
 /// The menu the content declares (`data/rftoolsbase/horizon/menu/machine_infuser_menu.json`).
 const MENU: &str = "rftoolsbase:machine_infuser_menu";
 /// Upstream's slot order (`MachineInfuserTileEntity.SLOT_SHARDINPUT/…OUTPUT`).
@@ -215,12 +222,13 @@ impl ItemPart for MachineItem {
     }
 
     /// A placed infused machine seeds the block it becomes (`applyImplicitComponents` →
-    /// `DefaultInfusable.load`), so the new machine infuses more cheaply.
+    /// `DefaultInfusable.load`), so the new machine infuses more cheaply. A machine
+    /// item a sneak pickup returned instead carries its whole saved state as
+    /// `rftoolsbase:machine_data` (upstream's copied energy/inventory/
+    /// infusing/infusable components): this seeding restores that payload —
+    /// the three ints and every saved slot stack —
+    /// so a picked-up machine comes back with its exact pre-pickup numbers.
     fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
-        let level = infused_level(event.stack);
-        if level == 0 {
-            return;
-        }
         let pos = event.pos;
         let Some(level_ref) = placed_level(&*host, pos) else {
             return;
@@ -228,6 +236,32 @@ impl ItemPart for MachineItem {
         let Some(entity) = host.block_entity(level_ref, pos) else {
             return;
         };
+        if let Some(payload) = pickup_payload_of(event.stack) {
+            let snapshot = payload_snapshot(&payload);
+            if let Some(mut data) = entity.data(&*host) {
+                write_int(&mut data, KEY_ENERGY, snapshot.energy);
+                write_int(&mut data, KEY_INFUSING, snapshot.infusing);
+                write_int(&mut data, KEY_INFUSED, snapshot.infused);
+                let _ = entity.replace_data(&mut *host, data);
+            }
+            let restored = payload_slots(&*host, &payload);
+            if !restored.is_empty() {
+                let _ = host.transaction(|host, tx| -> Result<bool, ()> {
+                    let mut placed = true;
+                    for (slot, stack) in restored {
+                        placed &= entity
+                            .set_item_slot(host, tx, slot, Some(stack))
+                            .unwrap_or(false);
+                    }
+                    Ok(placed)
+                });
+            }
+            return;
+        }
+        let level = infused_level(event.stack);
+        if level == 0 {
+            return;
+        }
         let Some(mut data) = entity.data(&*host) else {
             return;
         };
@@ -770,10 +804,11 @@ fn tag_field<'a>(compound: &'a Compound, name: &str) -> Option<&'a Tag> {
 /// modes), so a block click never toggles the mode — only an air use does.
 /// This pin's `use_item` also fires after a block click nothing consumed, so
 /// the swallow lives here: normal mode on the machine rotates it (the 0.2.4
-/// behaviour, unchanged), a sneak click on the machine falls through to the
-/// block's own use (activation; the pickup itself is still a gap), and every
-/// other block click — select mode included, whose associate action has no
-/// implementing block in this port — is consumed untouched.
+/// behaviour, unchanged), a sneak click in normal mode picks the machine up
+/// (McJtyLib `wrenchSneak` → `breakAndRemember`), a sneak click in select
+/// mode still falls through to the block's own use (its associate action has
+/// no implementing block in this port), and every other block click is
+/// consumed untouched.
 /// The server-side half of the block-click swallow: whether this wrench
 /// click is swallowed, reading the target and the sneak state the broadcast
 /// event does not carry. A spectator's clicks are never swallowed; a click
@@ -798,6 +833,167 @@ fn wrench_click_swallowed_by(
     };
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
     runtime::wrench_click_swallowed(mode, sneaking, block.id(&*host) == MACHINE_INFUSER)
+}
+
+/// The saved-state payload a sneak pickup puts on the returned machine
+/// item: the block entity's saved compound (its ints plus the `Items` slot
+/// entries below), tagged with this type's id and with position/identity
+/// keys stripped (`saveCustomOnly`, as vanilla's `pick` builds it). The
+/// placement seeding restores only a same-type payload.
+fn pickup_payload(saved: &Compound, items: Vec<Tag>) -> Compound {
+    let mut payload = saved.clone();
+    for key in ["id", "x", "y", "z", "keepPacked", "components"] {
+        payload.remove(&key.into());
+    }
+    payload.insert("id".into(), Tag::String(MACHINE_INFUSER.into()));
+    payload.insert("Items".into(), Tag::List(items));
+    payload
+}
+
+/// The three saved ints a payload carries, clamped to the machine's ranges.
+fn payload_snapshot(payload: &Compound) -> MachineSnapshot {
+    MachineSnapshot::new(
+        read_int(payload, KEY_ENERGY),
+        read_int(payload, KEY_INFUSING),
+        read_int(payload, KEY_INFUSED),
+    )
+}
+
+/// The saved-state compound (`rftoolsbase:machine_data`) an item stack
+/// carries, when it is tagged with this machine's block entity type id.
+fn pickup_payload_of(stack: &ItemStack) -> Option<Compound> {
+    let Some(Tag::Compound(payload)) = stack
+        .components()
+        .and_then(|patch| patch.as_nbt().get(&COMPONENT_MACHINE_DATA.into()))
+    else {
+        return None;
+    };
+    match tag_field(payload, "id") {
+        Some(Tag::String(id)) if id.to_string_lossy() == MACHINE_INFUSER => Some(payload.clone()),
+        _ => None,
+    }
+}
+
+/// The slot stacks a pickup payload saved, as `(slot, stack)` pairs decoded
+/// from its vanilla `Items` entries (id/count/components per entry).
+fn payload_slots(host: &dyn Host, payload: &Compound) -> Vec<(u32, ItemStack)> {
+    let Some(Tag::List(entries)) = tag_field(payload, "Items") else {
+        return Vec::new();
+    };
+    let mut restored = Vec::new();
+    for entry in entries {
+        let Tag::Compound(entry) = entry else {
+            continue;
+        };
+        let slot = match tag_field(entry, "Slot") {
+            Some(Tag::Byte(slot)) if *slot >= 0 => u32::from(*slot as u8),
+            Some(Tag::Int(slot)) if *slot >= 0 => slot.unsigned_abs(),
+            _ => continue,
+        };
+        if slot >= SLOT_COUNT as u32 {
+            continue;
+        }
+        if let Some(stack) = ItemStack::from_nbt(host, entry) {
+            restored.push((slot, stack));
+        }
+    }
+    restored
+}
+
+/// Sneak-pickup the machine at `pos` (`breakAndRemember`, server only): the
+/// machine's item — saved state carried as `rftoolsbase:machine_data`
+/// plus its `rftoolsbase:infused` level — goes to the player first
+/// (upstream `playerDestroy` before the air), and only then is the block
+/// set to air. If the item cannot be given (no inventory slot and the drop
+/// spawn refused) the block stays and the click falls through untouched.
+/// Returns whether the pickup happened.
+fn pickup_machine(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    level: LevelRef,
+    pos: [i32; 3],
+) -> bool {
+    let Some(entity) = host.block_entity(level, pos) else {
+        return false;
+    };
+    let Some(saved) = entity.data(&*host) else {
+        return false;
+    };
+    let snapshot = MachineSnapshot::new(
+        read_int(&saved, KEY_ENERGY),
+        read_int(&saved, KEY_INFUSING),
+        read_int(&saved, KEY_INFUSED),
+    );
+    let mut items = Vec::new();
+    for slot in 0..SLOT_COUNT as u32 {
+        if let Ok(Some(stack)) = entity.item_slot(&*host, slot)
+            && let Some(mut entry) = stack.to_nbt(&*host)
+        {
+            entry.insert(
+                "Slot".into(),
+                Tag::Byte(i8::try_from(slot).unwrap_or(i8::MAX)),
+            );
+            items.push(Tag::Compound(entry));
+        }
+    }
+    let mut payload = pickup_payload(&saved, items);
+    write_int(&mut payload, KEY_ENERGY, snapshot.energy);
+    write_int(&mut payload, KEY_INFUSING, snapshot.infusing);
+    write_int(&mut payload, KEY_INFUSED, snapshot.infused);
+    let Some(mut stack) = stack_of(&*host, MACHINE_INFUSER, 1) else {
+        return false;
+    };
+    let patch: Compound = [
+        (COMPONENT_MACHINE_DATA.into(), Tag::Compound(payload)),
+        (COMPONENT_INFUSED.into(), Tag::Int(snapshot.infused)),
+    ]
+    .into_iter()
+    .collect();
+    if stack.apply_components(&patch).is_err() {
+        return false;
+    }
+    // The item leaves first (upstream `playerDestroy` precedes the air):
+    // the first empty main-inventory slot, else the drop at the block.
+    let mut given = false;
+    if let Some(slot) = first_empty_slot(host, player) {
+        given = player
+            .set_inventory_slot(host, slot, Some(stack.clone()))
+            .is_ok();
+    }
+    if !given
+        && matches!(
+            level.spawn_item(
+                host,
+                f64::from(pos[0]) + 0.5,
+                f64::from(pos[1]) + 0.5,
+                f64::from(pos[2]) + 0.5,
+                stack,
+                0,
+            ),
+            Ok(Some(_))
+        )
+    {
+        given = true;
+    }
+    if !given {
+        return false;
+    }
+    let Some(air) = host.block_state_id("minecraft:air") else {
+        return false;
+    };
+    let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+    level.set_block(host, pos, air, flags).unwrap_or(false)
+}
+
+/// The first empty main-inventory slot (0..36) of `player`, by the
+/// `inventory_slots` numbers `set_inventory_slot` takes.
+fn first_empty_slot(host: &dyn ServerHost, player: PlayerRef) -> Option<u32> {
+    let occupied: Vec<u32> = player
+        .inventory_slots(host)?
+        .into_iter()
+        .map(|(slot, _)| slot)
+        .collect();
+    (0..36_u32).find(|slot| !occupied.contains(slot))
 }
 
 fn wrench_block_click(
@@ -825,9 +1021,16 @@ fn wrench_block_click(
                 let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
                 let _ = level.set_block(host, pos, rotated, flags);
             }
-            // Sneak on the machine: the upstream pickup falls through to the
-            // block's own activation here (recorded gap, unchanged).
-            runtime::WrenchAction::Pickup => return None,
+            // Sneak on the machine in normal mode: pick it up
+            // (`breakAndRemember`). If the item cannot be given the block
+            // stays and the click falls through to the machine's own use.
+            runtime::WrenchAction::Pickup => {
+                if !pickup_applies(mode, sneaking, is_machine)
+                    || !pickup_machine(host, player, level, pos)
+                {
+                    return None;
+                }
+            }
             runtime::WrenchAction::NoEffect => {}
         }
     } else if sneaking && is_machine {
@@ -1356,12 +1559,14 @@ impl Hooks for Mod {
     }
 
     /// Register `rftoolsbase:infused`, the item component the machine's level travels in,
+    /// `rftoolsbase:machine_data`, the component a picked-up machine's saved state travels in,
     /// `rftoolsbase:filter`, the component a captured filter travels in,
     /// `rftoolsbase:crafting_card`, the component a stored recipe travels in, and
     /// `rftoolsbase:wrench_data`, the component a wrench's selected master block travels in.
     /// The content is refused at load when an id is unknown, so all must be pushed here.
     fn component_types(&self, _context: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
         event.types.push(COMPONENT_INFUSED.to_owned());
+        event.types.push(COMPONENT_MACHINE_DATA.to_owned());
         event.types.push(COMPONENT_FILTER.to_owned());
         event.types.push(COMPONENT_CARD.to_owned());
         event.types.push(COMPONENT_WRENCH_DATA.to_owned());
@@ -1375,7 +1580,7 @@ impl Hooks for Mod {
     /// server's `on_item_use_first` answer could retract it (measured in
     /// phase L) — so the client cancels every wrench click, while the
     /// server exempts the two clicks the machine must still hear (rotate,
-    /// sneak activation; [`runtime::wrench_click_swallowed`]). The click
+    /// sneak pickup/activation; [`runtime::wrench_click_swallowed`]). The click
     /// packet still reaches the server either way; its exemption there is
     /// authoritative. Spectators are left alone.
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
@@ -1493,6 +1698,38 @@ mod tests {
         let (energy, _, infusing) = screen_texts(&[]);
         assert_eq!(energy, "0/0 FE");
         assert_eq!(infusing, None);
+    }
+
+    #[test]
+    fn a_pickup_payload_carries_the_type_id_and_no_position() {
+        // The saved-state payload a sneak pickup puts on the
+        // returned machine item: the BE's own saved ints + Items, tagged with
+        // this BE type's id (placement merges only a same-type payload) and
+        // with x/y/z stripped (saveCustomOnly).
+        let mut saved = Compound::new();
+        write_int(&mut saved, KEY_ENERGY, 600);
+        write_int(&mut saved, KEY_INFUSED, 100);
+        saved.insert("x".into(), Tag::Int(202));
+        saved.insert("y".into(), Tag::Int(101));
+        saved.insert("z".into(), Tag::Int(0));
+        let items = vec![Tag::Compound(Compound::new())];
+        let payload = pickup_payload(&saved, items);
+        match tag_field(&payload, "id") {
+            Some(Tag::String(id)) => assert_eq!(id.to_string_lossy(), MACHINE_INFUSER),
+            other => panic!("payload id is not the BE type id: {other:?}"),
+        }
+        assert!(tag_field(&payload, "x").is_none());
+        assert!(tag_field(&payload, "y").is_none());
+        assert!(tag_field(&payload, "z").is_none());
+        match tag_field(&payload, "Items") {
+            Some(Tag::List(entries)) => assert_eq!(entries.len(), 1),
+            other => panic!("payload Items is not the one-entry list: {other:?}"),
+        }
+        let snapshot = payload_snapshot(&payload);
+        assert_eq!(
+            (snapshot.energy, snapshot.infusing, snapshot.infused),
+            (600, 0, 100)
+        );
     }
 
     #[test]

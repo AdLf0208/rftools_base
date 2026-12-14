@@ -17,7 +17,7 @@ migration are in `notes.md`; the content decisions are in `CONTENT.md`.
 ## Layout (flat SDK package, mod API 0.2)
 
 ```
-horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.7,
+horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.8,
                                    api 0.2, [native] 11cd443 / e59da90
 Cargo.toml                         one crate; horizon-mod-api from .horizon/sdk/
 src/lib.rs                         the one impl Hooks (register, component_types, commands,
@@ -54,9 +54,10 @@ build tools are kept as evidence in
   `rftoolsbase:infused_enderpearl` materials (8 shards around a diamond or an
   ender pearl).
 - `rftoolsbase:smartwrench` (normal mode: a right-click turns a machine one
-  quarter turn; a right-click in air toggles the held stack to
-  `rftoolsbase:smartwrench_select` and back, carrying any selected-block
-  component) and `rftoolsbase:filter_module` (a sneak right-click on a
+  quarter turn; a sneak right-click picks a machine up with its saved
+  energy, contents and infused level on the returned item; a right-click in
+  air toggles the held stack to `rftoolsbase:smartwrench_select` and back,
+  carrying any selected-block component) and `rftoolsbase:filter_module` (a sneak right-click on a
   chest captures its contents into the module; a plain use shows the captured
   Mode and entries).
 - `rftoolsbase:crafting_card` (crafted x8; a plain use opens its crafting
@@ -68,7 +69,7 @@ build tools are kept as evidence in
 ```sh
 cd ports/rftoolsbase
 cargo horizon-mod build                 # fetches .horizon/sdk/ and packs target/horizon-mod/
-CARGO_INCREMENTAL=0 cargo test          # 37 tests (30 runtime + 7 glue)
+CARGO_INCREMENTAL=0 cargo test          # 40 tests (32 runtime + 8 glue)
 CARGO_INCREMENTAL=0 cargo clippy --all-targets -- -D warnings
 cargo fmt --check                       # not --all: that reads the fetched SDK
 rm -f Cargo.lock && cargo horizon-mod build && cp target/horizon-mod/rftoolsbase.hmod .

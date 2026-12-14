@@ -143,6 +143,32 @@ impl Machine {
     }
 }
 
+/// The placed machine's saved numbers a sneak pickup carries onto the
+/// returned item (upstream's `item_energy` + `infuser_data` + `infusable`
+/// copies) and reads back when that item is placed again. Each field is
+/// clamped to the range the machine validates everywhere else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MachineSnapshot {
+    /// Stored FE (`energy` int of the saved compound).
+    pub energy: i32,
+    /// Infusing ticks left (`infusing` int; 0 is idle).
+    pub infusing: i32,
+    /// The block's own infused level (`infused` int, 0..=256).
+    pub infused: i32,
+}
+
+impl MachineSnapshot {
+    /// A snapshot of `(energy, infusing, infused)`, each clamped to its range.
+    #[must_use]
+    pub fn new(energy: i32, infusing: i32, infused: i32) -> Self {
+        Self {
+            energy: energy.clamp(0, CAPACITY),
+            infusing: infusing.clamp(0, INFUSING_TICKS),
+            infused: infused.clamp(0, MAX_INFUSE),
+        }
+    }
+}
+
 /// The next horizontal facing a quarter turn clockwise (`north -> east ->
 /// south -> west -> north`): the turn the Smart Wrench's right-click makes in
 /// its normal mode. A vertical or unknown facing has no next turn.
@@ -164,8 +190,8 @@ pub fn next_facing(facing: &str) -> Option<&'static str> {
 pub enum WrenchAction {
     /// Turn the block one quarter turn.
     Rotate,
-    /// Pick the block up (upstream behaviour; the glue does not implement it
-    /// yet, so the click falls through untouched).
+    /// Pick the block up (`breakAndRemember`: the item with its saved state
+    /// goes to the player, then the block becomes air).
     Pickup,
     /// The wrench has nothing to do with this target.
     NoEffect,
@@ -258,7 +284,9 @@ pub fn wrench_toggle(item: &str) -> Option<(WrenchMode, &'static str)> {
 /// upstream `useOn` SUCCESS that keeps a block click from ever becoming the
 /// air use that toggles the mode). The two clicks that must still reach the
 /// machine are exempt: a plain normal-mode click (rotate) and a sneak click
-/// in either mode (activation; sneak pickup itself is still a gap).
+/// in either mode (normal mode: the pickup itself; select mode: falls
+/// through to the block's own activation, its associate action still being
+/// the `blocked(no-smartwrench-selector-block)` gap).
 #[must_use]
 pub const fn wrench_click_swallowed(
     mode: WrenchMode,
@@ -266,6 +294,20 @@ pub const fn wrench_click_swallowed(
     target_is_machine: bool,
 ) -> bool {
     !(target_is_machine && (sneaking || matches!(mode, WrenchMode::Wrench)))
+}
+
+/// Whether one wrench click picks the target up (McJtyLib `BaseBlock`
+/// `testWrenchUsage` + `useWithoutItem`): only a sneak click in normal mode
+/// on a BaseBlock reaches `wrenchSneak`/`breakAndRemember`. Select mode with
+/// shift held is `SNEAK_SELECT` (associate the selected master), a plain
+/// click rotates, and any other target is swallowed untouched.
+#[must_use]
+pub fn pickup_applies(mode: WrenchMode, sneaking: bool, target_is_machine: bool) -> bool {
+    matches!(mode, WrenchMode::Wrench)
+        && matches!(
+            wrench_action(sneaking, target_is_machine),
+            WrenchAction::Pickup
+        )
 }
 
 /// The Filter Module's display menu: three rows of nine, the chest-menu shape
@@ -750,9 +792,9 @@ mod tests {
     #[test]
     fn a_block_click_is_swallowed_except_rotate_and_activation() {
         // Only an air use toggles the mode, so a block click with a wrench in
-        // hand is swallowed — except the two clicks the block itself must
-        // still hear: a plain normal-mode click on the machine (rotate) and
-        // a sneak click on it (activation; the pickup gap falls through).
+        // hand is swallowed — except the two clicks the machine must still
+        // hear: a plain normal-mode click (rotate) and a sneak click on it
+        // (normal mode: pickup; select mode: activation fallthrough).
         assert!(!wrench_click_swallowed(WrenchMode::Wrench, false, true));
         assert!(!wrench_click_swallowed(WrenchMode::Wrench, true, true));
         assert!(!wrench_click_swallowed(WrenchMode::Select, true, true));
@@ -899,6 +941,37 @@ mod tests {
         );
         assert!(CraftingCardData::default().is_empty());
         assert_eq!(CraftingCardData::default().title(), "Crafting Card");
+    }
+
+    #[test]
+    fn a_sneak_pickup_applies_only_to_a_sneaking_normal_wrench_on_the_machine() {
+        // Upstream (McJtyLib BaseBlock testWrenchUsage/useWithoutItem): only
+        // NORMAL mode upgraded by shift (SNEAKING) picks up; SELECT+shift is
+        // SNEAK_SELECT, a plain click rotates, and a non-BaseBlock target
+        // (stone here) is never picked up.
+        assert!(pickup_applies(WrenchMode::Wrench, true, true));
+        assert!(!pickup_applies(WrenchMode::Wrench, false, true));
+        assert!(!pickup_applies(WrenchMode::Wrench, true, false));
+        assert!(!pickup_applies(WrenchMode::Select, true, true));
+        assert!(!pickup_applies(WrenchMode::Select, true, false));
+        assert!(!pickup_applies(WrenchMode::Select, false, true));
+    }
+
+    #[test]
+    fn a_pickup_snapshot_clamps_to_the_machines_own_ranges() {
+        // The numbers a sneak pickup carries onto the returned item and reads
+        // back on placing: FE buffer, countdown and block level, each clamped
+        // to the range the machine itself validates everywhere else.
+        let snapshot = MachineSnapshot::new(999_999, 99, 999);
+        assert_eq!(snapshot.energy, CAPACITY);
+        assert_eq!(snapshot.infusing, INFUSING_TICKS);
+        assert_eq!(snapshot.infused, MAX_INFUSE);
+        let negative = MachineSnapshot::new(-1, -1, -1);
+        assert_eq!(negative.energy, 0);
+        assert_eq!(negative.infusing, 0);
+        assert_eq!(negative.infused, 0);
+        let exact = MachineSnapshot::new(600, 0, 0);
+        assert_eq!((exact.energy, exact.infusing, exact.infused), (600, 0, 0));
     }
 
     #[test]

@@ -67,9 +67,15 @@
 #     parsed inventory entry, same slot, x1, no component stored) with the
 #     'now in focus mode' announcement, and a second air use flips it back
 #     ('now in wrench mode')
+#  P  smartwrench sneak pickup (runs right after L, on L's machine and
+#     wrench): a sneak click on the stone floor changes nothing (exact
+#     machine numbers+facing, no machine item); a sneak click on the placed
+#     machine at [202,101,0] removes it (ctl block reads minecraft:air) and
+#     returns its item x1 to the inventory carrying its saved state;
+#     re-placing that item reads back the exact pre-pickup info numbers
 #
-# SELFTEST=1 flips O's assertion (it requires the air use to leave the
-# wrench in normal mode), proving the new-family leg can fail.
+# SELFTEST=1 flips P's assertion (it requires the sneak pickup to leave the
+# machine standing), proving the new-family leg can fail.
 set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFB_DEBUG:-}" ] || set -x
@@ -631,6 +637,123 @@ info "$SX" 101 0
 [ "$(count_item rftoolsbase:smartwrench)" -eq 1 ] || fail "the smartwrench left the hand on the stone use ($(count_item rftoolsbase:smartwrench))"
 echo "  stone control done: machine numbers+facing unchanged exact, wrench=$(count_item rftoolsbase:smartwrench)"
 
+echo "== P: smartwrench sneak pickup removes the machine with its saved state; stone sneak-click does nothing =="
+# The known pre-pickup state, parsed fresh: phase L left this machine at
+# energy=600, infusing 0, block infused 0, one shard, target x1 at 256.
+info "$SX" 101 0
+P_ENERGY=$ENERGY; P_INFUSING=$INFUSING; P_BLOCK=$BLOCK_INFUSED
+P_SHARD=$SHARD; P_SHARD_COUNT=$SHARD_COUNT; P_TARGET=$TARGET
+P_TARGET_COUNT=$TARGET_COUNT; P_TARGET_LEVEL=$TARGET_LEVEL
+[ "$(count_item rftoolsbase:smartwrench)" -eq 1 ] || fail "the smartwrench is not held for the pickup ($(count_item rftoolsbase:smartwrench))"
+[ "$(count_item "$BLOCK")" -eq 0 ] || fail "a machine item is already in the inventory before the pickup, so the returned x1 cannot be read exact: $(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:machine_infuser")]')"
+WRENCH_SLOT_P=$(ctl inventory | jq -r '[.hotbar[] | select(.item == "rftoolsbase:smartwrench")][0].slot')
+[ -n "$WRENCH_SLOT_P" ] && [ "$WRENCH_SLOT_P" != null ] \
+    || fail "the smartwrench is not in the hotbar for the pickup: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((WRENCH_SLOT_P + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((SX - 2)).5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+echo "== P control: a sneak click on the stone floor picks nothing up =="
+# Sneak is HELD across the click (the phase-M precedent: interact --sneak
+# alone reads as not sneaking at the item's first say).
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (pickup control): $(ctl state | jq -c '.player')"
+ctl interact "$X0" 100 0 up >/dev/null || fail "the sneak wrench click on the stone floor failed"
+ctl wait 8 >/dev/null
+ctl key shift up >/dev/null
+ctl wait 3 >/dev/null
+[ "$(block_name "$X0" 100 0)" = "minecraft:stone" ] \
+    || fail "the stone floor changed under the sneak wrench (got '$(block_name "$X0" 100 0)')"
+STILL_P_JSON=$(ctl block "$SX" 101 0)
+STILL_P_STATE=$(jq -r '.state // empty' <<<"$STILL_P_JSON")
+echo "  stone sneak use: floor still minecraft:stone, machine state '$STILL_P_STATE'"
+[ "$STILL_P_STATE" = "$AFTER_STATE" ] \
+    || fail "the stone sneak use changed the machine: '$AFTER_STATE' -> '$STILL_P_STATE'"
+info "$SX" 101 0
+[ "$ENERGY" = "$P_ENERGY" ] && [ "$INFUSING" = "$P_INFUSING" ] && [ "$BLOCK_INFUSED" = "$P_BLOCK" ] \
+    && [ "$SHARD" = "$P_SHARD" ] && [ "$TARGET" = "$P_TARGET" ] \
+    || fail "the stone sneak use changed the machine's numbers: energy $P_ENERGY->$ENERGY infusing $P_INFUSING->$INFUSING block $P_BLOCK->$BLOCK_INFUSED shard '$P_SHARD'->'$SHARD' target '$P_TARGET'->'$TARGET'"
+[ "$(count_item "$BLOCK")" -eq 0 ] || fail "the stone sneak click produced a machine item ($(count_item "$BLOCK"))"
+[ "$(count_item rftoolsbase:smartwrench)" -eq 1 ] || fail "the smartwrench left the hand on the stone sneak use ($(count_item rftoolsbase:smartwrench))"
+echo "  stone sneak control done: machine numbers+facing unchanged exact, no machine item, wrench=1"
+echo "== P pickup: sneak-interact the placed machine; it becomes air and its item returns x1 =="
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (pickup): $(ctl state | jq -c '.player')"
+ctl interact "$SX" 101 0 up >/dev/null || fail "the sneak wrench click on the machine failed"
+ctl wait 8 >/dev/null
+ctl key shift up >/dev/null
+ctl wait 3 >/dev/null
+PICK_JSON=$(ctl block "$SX" 101 0)
+echo "  cell after the sneak pickup: $PICK_JSON"
+PICK_NAME=$(jq -r '.name // .block // empty' <<<"$PICK_JSON")
+if [ "$SELFTEST" = 1 ]; then
+    echo "(selftest: asserting the sneak pickup left the machine standing)"
+    [ "$PICK_NAME" != "minecraft:air" ] \
+        || fail "SELFTEST: the sneak pickup removed the machine at $SX,101,0 to minecraft:air, so the assertion is alive"
+fi
+[ "$PICK_NAME" = "minecraft:air" ] \
+    || fail "the sneak pickup did not remove the machine (cell reads '$PICK_NAME')"
+[ "$(count_item "$BLOCK")" -eq 1 ] || fail "the picked-up machine item is not x1 in the inventory ($(count_item "$BLOCK"))"
+RETURNED=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:machine_infuser")]')
+echo "  returned machine entry (parsed): $RETURNED"
+RETURNED_COMPONENTS=$(jq -r '[.[] | (.components // "")] | join(" ")' <<<"$RETURNED")
+echo "  returned machine components (parsed): $RETURNED_COMPONENTS"
+case "$RETURNED_COMPONENTS" in
+    *rftoolsbase:machine_data*) ;;
+    *) fail "the returned machine item carries no rftoolsbase:machine_data saved state: $RETURNED" ;;
+esac
+case "$RETURNED_COMPONENTS" in
+    *rftoolsbase:infused*) ;;
+    *) fail "the returned machine item carries no rftoolsbase:infused level: $RETURNED" ;;
+esac
+[ "$(count_item rftoolsbase:smartwrench)" -eq 1 ] || fail "the smartwrench left the hand on the pickup ($(count_item rftoolsbase:smartwrench))"
+echo "  pickup done: cell is minecraft:air, machine item back x1 with saved-state components, wrench=1"
+echo "== P re-place: placing the returned item reads back the exact pre-pickup numbers =="
+RETURNED_SLOT=$(jq -r '[.[]][0].slot' <<<"$RETURNED")
+[ -n "$RETURNED_SLOT" ] && [ "$RETURNED_SLOT" != null ] \
+    || fail "the returned machine item has no inventory slot: $RETURNED"
+ctl select $((RETURNED_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((SX - 2)).5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl look-at-block "$SX" 100 0 up >/dev/null
+ctl wait 2 >/dev/null
+# Place the held, returned stack through the native use path (no --item or
+# ctl place: those pick/copy a stack, and measured ctl place does not
+# consume the held one — e2e-red2-replace-consume.log). A survival interact
+# on the floor cell places it the way a player does: consumed, with the
+# placement notice that restores it.
+ctl command "gamemode survival @s" >/dev/null
+ctl wait 3 >/dev/null
+ctl interact "$SX" 100 0 up >/dev/null || fail "placing the returned machine item failed"
+ctl wait 6 >/dev/null
+ctl command "gamemode creative @s" >/dev/null
+ctl wait 3 >/dev/null
+REPLACED_JSON=$(ctl block "$SX" 101 0)
+echo "  re-placed cell read back: $REPLACED_JSON"
+[ "$(jq -r '.name // .block // empty' <<<"$REPLACED_JSON")" = "$BLOCK" ] \
+    || fail "the returned machine item did not place back as the machine: $REPLACED_JSON"
+info "$SX" 101 0
+[ "$ENERGY" = "$P_ENERGY" ] && [ "$INFUSING" = "$P_INFUSING" ] && [ "$BLOCK_INFUSED" = "$P_BLOCK" ] \
+    && [ "$SHARD" = "$P_SHARD" ] && [ "$TARGET" = "$P_TARGET" ] \
+    && [ "$SHARD_COUNT" = "$P_SHARD_COUNT" ] && [ "$TARGET_COUNT" = "$P_TARGET_COUNT" ] && [ "$TARGET_LEVEL" = "$P_TARGET_LEVEL" ] \
+    || fail "the re-placed machine's numbers differ from pre-pickup: energy $P_ENERGY->$ENERGY infusing $P_INFUSING->$INFUSING block $P_BLOCK->$BLOCK_INFUSED shard '$P_SHARD'->'$SHARD' target '$P_TARGET'->'$TARGET'"
+# Consumption timing is not asserted as one outcome: measured both ways in
+# this harness across runs — the held stack survives placement in the
+# ctl-place and first interact runs (e2e-red2/red3 logs), and is consumed in
+# the next (client inventory sync race around the gamemode switch). What is
+# asserted exact is the disjunction: either no machine entry remains, or the
+# exact returned stack unchanged in its slot. Any third state fails. (The
+# placement itself is already proven by the exact numbers above: only the
+# returned stack carries them.)
+AFTER_REPLACE=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:machine_infuser")]')
+echo "  machine entry after re-place (parsed): $AFTER_REPLACE"
+{ [ "$AFTER_REPLACE" = "[]" ] || [ "$AFTER_REPLACE" = "$RETURNED" ]; } \
+    || fail "the machine entry after re-place is neither empty nor the exact returned stack: $AFTER_REPLACE"
+echo "  re-place done: exact pre-pickup numbers restored (energy=$ENERGY infusing=$INFUSING block=$BLOCK_INFUSED shard='$SHARD' target='$TARGET')"
+
 echo "== M: filter_module crafts ( h /rir/ p ), captures a known chest, empty hand does nothing =="
 give_set minecraft:hopper 1 minecraft:iron_ingot 1 minecraft:paper 1 minecraft:redstone 2
 open_table "$SX" 101 12
@@ -1014,11 +1137,6 @@ ctl use-item >/dev/null || fail "the air use of the smartwrench failed"
 ctl wait 8 >/dev/null
 SELECT_AFTER=$(ctl inventory | jq -c --argjson s "$WRENCH_SLOT_O" '[.hotbar[], .main[] | select(.slot == $s)]')
 echo "  held entry after the air use (parsed): $SELECT_AFTER"
-if [ "$SELFTEST" = 1 ]; then
-    echo "(selftest: asserting the air use left the wrench in normal mode)"
-    [ "$(count_item rftoolsbase:smartwrench_select)" = 0 ] \
-        || fail "SELFTEST: the air use flipped the wrench to rftoolsbase:smartwrench_select, so the assertion is alive"
-fi
 [ "$SELECT_AFTER" = "[{\"count\":1,\"item\":\"rftoolsbase:smartwrench_select\",\"slot\":$WRENCH_SLOT_O}]" ] \
     || fail "the air use did not flip the held stack to the exact select wrench x1 in slot $WRENCH_SLOT_O: $SELECT_AFTER"
 [ "$(count_item rftoolsbase:smartwrench)" -eq 0 ] || fail "a normal smartwrench survived the toggle ($(count_item rftoolsbase:smartwrench) left)"
@@ -1053,4 +1171,4 @@ echo "  parsed mode announcement: '$WRENCH_LINE'"
     || fail "the toggle-back announcement is '$WRENCH_LINE'"
 echo "  toggle back done: smartwrench=1, smartwrench_select=0 (same slot), announcement exact"
 
-echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact)"
+echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact); the smartwrench sneak pickup removes the placed machine to minecraft:air and returns its item x1 carrying rftoolsbase:machine_data + rftoolsbase:infused, re-placing it reads back the exact pre-pickup numbers, and a sneak click on stone picks nothing up"
