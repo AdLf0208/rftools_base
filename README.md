@@ -17,7 +17,7 @@ migration are in `notes.md`; the content decisions are in `CONTENT.md`.
 ## Layout (flat SDK package, mod API 0.2)
 
 ```
-horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.9,
+horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.10,
                                    api 0.2, [native] 7ec3f5b / e59da90
 Cargo.toml                         one crate; horizon-mod-api from .horizon/sdk/
 src/lib.rs                         the one impl Hooks (register, component_types, commands,
@@ -59,8 +59,8 @@ build tools are kept as evidence in
   air toggles the held stack to `rftoolsbase:smartwrench_select` and back,
   carrying any selected-block component) and `rftoolsbase:filter_module` (a sneak right-click on a
   chest captures its contents into the module, a sneak right-click on a block
-  adds that block as one entry; a plain use shows the captured Mode and
-  entries).
+  adds that block as one entry, a click on its view's last slot toggles the
+  mode; a plain use shows the captured Mode and entries).
 - `rftoolsbase:crafting_card` (crafted x8; a plain use opens its crafting
   GUI, and closing it with a recipe in the grid stores that recipe's
   ingredients and result on the card).
@@ -70,7 +70,7 @@ build tools are kept as evidence in
 ```sh
 cd ports/rftoolsbase
 cargo horizon-mod build                 # fetches .horizon/sdk/ and packs target/horizon-mod/
-CARGO_INCREMENTAL=0 cargo test          # 44 tests (36 runtime + 8 glue)
+CARGO_INCREMENTAL=0 cargo test          # 46 tests (38 runtime + 8 glue)
 CARGO_INCREMENTAL=0 cargo clippy --all-targets -- -D warnings
 cargo fmt --check                       # not --all: that reads the fetched SDK
 rm -f Cargo.lock && cargo horizon-mod build && cp target/horizon-mod/rftoolsbase.hmod .

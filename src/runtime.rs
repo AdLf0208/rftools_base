@@ -315,6 +315,11 @@ pub fn pickup_applies(mode: WrenchMode, sneaking: bool, target_is_machine: bool)
 pub const FILTER_MENU_ROWS: u8 = 3;
 /// The display slots in that menu.
 pub const FILTER_MENU_SLOTS: usize = 27;
+/// The display slot whose click toggles the mode in the read view: the
+/// menu's last slot, empty in every captured view, so no entry display or
+/// asserted slot changes (upstream's Black/White image choice has no
+/// labelled-button equivalent in a native menu; see the gate log).
+pub const FILTER_MODE_SLOT: usize = FILTER_MENU_SLOTS - 1;
 
 /// How a captured filter set is read by the machines that consume it (jar
 /// patchouli `tools/filtermodule`: whitelist or blacklist, optionally with
@@ -431,6 +436,23 @@ pub fn add_filter_entry(data: &FilterData, block_id: &str) -> FilterData {
         merged.entries.push((block_id.to_owned(), 1));
     }
     merged
+}
+
+/// Flip a filter's mode (upstream `GuiFilterModule.updateSettings`:
+/// whitelist becomes blacklist and back, entries untouched). An empty
+/// filter has no mode worth storing — a capture always writes the
+/// whitelist default — so it toggles to `None` and the click writes
+/// nothing.
+#[must_use]
+pub fn toggle_filter_mode(data: &FilterData) -> Option<FilterData> {
+    if data.entries.is_empty() {
+        return None;
+    }
+    let mode = match data.mode {
+        FilterMode::Whitelist => FilterMode::Blacklist,
+        FilterMode::Blacklist => FilterMode::Whitelist,
+    };
+    Some(FilterData::new(mode, data.entries.clone()))
 }
 
 /// What a Filter Module item carries: its mode and its captured entries
@@ -1014,6 +1036,43 @@ mod tests {
         assert_eq!(FilterMode::from_name("Blacklist"), FilterMode::Blacklist);
         assert_eq!(FilterMode::from_name("nonsense"), FilterMode::Whitelist);
         assert_eq!(FilterMode::Whitelist.name(), "Whitelist");
+    }
+
+    #[test]
+    fn the_mode_toggle_flips_whitelist_to_blacklist_and_back_preserving_entries() {
+        // Upstream GuiFilterModule.java:261-271 `updateSettings` rebuilds the
+        // held stack's data with the flipped blacklist flag, entries intact.
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ],
+        );
+        let toggled = toggle_filter_mode(&captured).expect("a captured filter toggles its mode");
+        assert_eq!(toggled.mode, FilterMode::Blacklist);
+        assert_eq!(toggled.entries, captured.entries);
+        assert_eq!(toggled.title(), "Mode: Blacklist (2 entries)");
+        assert_eq!(
+            toggled.capture_line(),
+            "Filter captured Mode: Blacklist: minecraft:diamond x5, minecraft:emerald x5"
+        );
+        let back = toggle_filter_mode(&toggled).expect("the mode toggles back");
+        assert_eq!(back, captured);
+    }
+
+    #[test]
+    fn the_mode_toggle_on_an_empty_filter_changes_nothing() {
+        // A fresh module carries no entries and its mode is meaningless (a
+        // capture always writes Whitelist): the toggle click is inert, so
+        // no component is written for an empty filter.
+        assert_eq!(toggle_filter_mode(&FilterData::default()), None);
+        assert_eq!(
+            toggle_filter_mode(&FilterData::new(FilterMode::Blacklist, Vec::new())),
+            None
+        );
+        // The toggle click target is the read view's last display slot.
+        assert_eq!(FILTER_MODE_SLOT, FILTER_MENU_SLOTS - 1);
     }
 
     #[test]

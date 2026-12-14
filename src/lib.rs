@@ -12,23 +12,26 @@
 pub mod runtime;
 
 use std::array;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 use mod_api::{
     self, BlockEntityPart, BlockEntityRef, BlockEntityTickEvent, BlockEntityTickReply,
     BlockEntityTicksEvent, BlockPart, BlockUpdateFlags, ClientHost, Command, CommandArgumentValue,
     CommandSource, ComponentTypesEvent, Compound, DimensionKey, Flow, Hand, Hooks, Host,
     HostBlockStates, HostSide, HostTransaction, Identifier, InteractionResult, ItemPart, ItemPlace,
-    ItemStack, LevelRef, MenuReplace, ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent,
-    OnItemUseFirstEvent, PlayerRef, RecipeInput, RegisterCommandsEvent, Registrar,
-    RegistrationContext, RightClickBlockEvent, RunModCommandEvent, Screen, ScreenDrawEvent,
-    ScreenEvent, ServerHost, StationClosingEvent, Tag, Text, TooltipEvent, UseItemEvent,
+    ItemStack, LevelRef, MenuClickedEvent, MenuClosedEvent, MenuReplace, MenuSlotBacking,
+    ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent, OnItemUseFirstEvent, PlayerRef,
+    RecipeInput, RegisterCommandsEvent, Registrar, RegistrationContext, RightClickBlockEvent,
+    RunModCommandEvent, Screen, ScreenDrawEvent, ScreenEvent, ServerHost, StationClosingEvent, Tag,
+    Text, TooltipEvent, UseItemEvent,
 };
 
 use runtime::{
-    CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FilterAction,
-    FilterData, FilterEntry, FilterMode, FilterTarget, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT,
-    Machine, MachineSnapshot, WrenchMode, add_filter_entry, card_store, pickup_applies,
-    wrench_toggle,
+    CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_MENU_ROWS, FILTER_MENU_SLOTS,
+    FILTER_MODE_SLOT, FilterAction, FilterData, FilterEntry, FilterMode, FilterTarget,
+    INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine, MachineSnapshot, WrenchMode, add_filter_entry,
+    card_store, pickup_applies, toggle_filter_mode, wrench_toggle,
 };
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
@@ -377,7 +380,14 @@ impl ItemPart for FilterItem {
             return None;
         }
         let data = filter_from_stack(event.stack);
-        open_filter_view(server, event.player, &data)?;
+        let bound_slot = u32::try_from(player.selected_slot(&*server)?).ok()?;
+        open_filter_view(
+            server,
+            event.player,
+            &data,
+            bound_slot,
+            MenuReplace::CloseFirst,
+        )?;
         Some(InteractionResult::Success)
     }
 }
@@ -654,7 +664,7 @@ fn filter_capture(
     }
     player.set_inventory_slot(host, slot, Some(stack)).ok()?;
     let _ = player.tell(host, Text::literal(data.capture_line()));
-    open_filter_view(host, player_id, &data)?;
+    open_filter_view(host, player_id, &data, slot, MenuReplace::CloseFirst)?;
     Some(InteractionResult::Success)
 }
 
@@ -706,23 +716,107 @@ fn chest_entries(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Vec<FilterE
     runtime::capture_filter(&views)
 }
 
+/// The filter views this mod has open, by player UUID: the window id and
+/// the inventory slot of the module stack the view edits. `menu_clicked`
+/// routes only clicks in a tracked window to that stack (the framedblocks
+/// applicator precedent); `menu_closed` forgets it.
+static FILTER_MENUS: Mutex<BTreeMap<u128, (i32, u32)>> = Mutex::new(BTreeMap::new());
+
+fn filter_menus() -> &'static Mutex<BTreeMap<u128, (i32, u32)>> {
+    &FILTER_MENUS
+}
+
 /// The display menu for a captured filter: the mode and entry count as its
-/// title, one count-1 stack per entry (the pin's native menus move nothing
-/// on a click; they reach the mod, and this read view answers none).
-fn open_filter_view(host: &mut dyn ServerHost, player: u128, data: &FilterData) -> Option<i32> {
+/// title, one count-1 stack per entry. The pin's native menus move nothing
+/// on a click themselves; `menu_clicked` hears them, and a click on the
+/// mode slot (the last display slot) toggles the bound module's mode. The
+/// view is tracked before it returns so that click finds its stack.
+fn open_filter_view(
+    host: &mut dyn ServerHost,
+    player: u128,
+    data: &FilterData,
+    bound_slot: u32,
+    replace: MenuReplace,
+) -> Option<i32> {
     let mut slots: Vec<Option<ItemStack>> = vec![None; FILTER_MENU_SLOTS];
     for (index, (id, _)) in data.entries.iter().enumerate() {
         slots[index] = stack_of(&*host, id, 1);
     }
-    host.open_menu(
-        player,
-        FILTER_MENU_ROWS,
-        Text::literal(data.title()),
-        slots,
-        MenuReplace::CloseFirst,
-    )
-    .ok()
-    .flatten()
+    let window = host
+        .open_menu(
+            player,
+            FILTER_MENU_ROWS,
+            Text::literal(data.title()),
+            slots,
+            replace,
+        )
+        .ok()
+        .flatten()?;
+    filter_menus()
+        .lock()
+        .expect("the filter menu lock is held for one track")
+        .insert(player, (window, bound_slot));
+    Some(window)
+}
+
+/// A click in a tracked filter view: only the mode slot toggles, and only
+/// the module stack the view was opened for edits (upstream
+/// `GuiFilterModule.updateSettings` writes the held stack and syncs).
+/// Every other click — entry slots, the player's own inventory, another
+/// mod's window — leaves everything untouched.
+fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
+    let Some((window, bound_slot)) = filter_menus()
+        .lock()
+        .expect("the filter menu lock is held for one read")
+        .get(&event.uuid)
+        .copied()
+    else {
+        return;
+    };
+    if window != event.window {
+        return;
+    }
+    let Ok(slot) = usize::try_from(event.slot) else {
+        return;
+    };
+    let Some(menu) = host.menu(event.uuid, window) else {
+        return;
+    };
+    if !matches!(
+        menu.slot_backing(host, slot),
+        Some(MenuSlotBacking::Native(index)) if index == FILTER_MODE_SLOT
+    ) {
+        return;
+    }
+    let Some(player) = host.player(event.uuid) else {
+        return;
+    };
+    let Some((_, mut stack)) = player
+        .inventory_slots(&*host)
+        .and_then(|slots| slots.into_iter().find(|(at, _)| *at == bound_slot))
+    else {
+        return;
+    };
+    if stack.item().id(&*host) != FILTER_MODULE {
+        return;
+    }
+    let Some(toggled) = toggle_filter_mode(&filter_from_stack(&stack)) else {
+        return;
+    };
+    if !write_filter(&mut stack, &toggled) {
+        return;
+    }
+    if player
+        .set_inventory_slot(host, bound_slot, Some(stack))
+        .is_err()
+    {
+        return;
+    }
+    let _ = player.tell(
+        host,
+        Text::literal(format!("Filter mode: {}", toggled.mode.name())),
+    );
+    let _ = open_filter_view(host, event.uuid, &toggled, bound_slot, MenuReplace::InPlace);
 }
 
 /// An item stack of `id` x `count`, or `None` when the game knows no such item.
@@ -1638,6 +1732,27 @@ impl Hooks for Mod {
     fn station_closing(&self, host: &mut dyn ServerHost, event: &mut StationClosingEvent<'_>) {
         if event.menu == CRAFTING_MENU {
             store_card_from_grid(host, event.player, event.inputs);
+        }
+    }
+
+    /// A click in a menu a mod opened, which moved nothing itself: a click
+    /// on the filter view's mode slot toggles the bound module's mode
+    /// (upstream `GuiFilterModule.updateSettings` by click route).
+    fn menu_clicked(&self, host: &mut dyn ServerHost, event: &mut MenuClickedEvent) {
+        filter_menu_clicked(host, event);
+    }
+
+    /// The filter view closed (or was replaced): forget its window so a
+    /// later click in another menu cannot edit through it.
+    fn menu_closed(&self, _host: &mut dyn ServerHost, event: &mut MenuClosedEvent) {
+        let mut menus = filter_menus()
+            .lock()
+            .expect("the filter menu lock is held for one forget");
+        if menus
+            .get(&event.uuid)
+            .is_some_and(|(window, _)| *window == event.window)
+        {
+            menus.remove(&event.uuid);
         }
     }
 

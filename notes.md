@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.9**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.10**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -1902,5 +1902,134 @@ the same entries exact and the read-view title reads `Mode: Blacklist
 (2 entries)` — with the same click sequence on a fresh module (no entries)
 changing nothing parsed, and phases M/Q unchanged exact in the same run.
 Re-measure `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module editable GUI mode toggle (2026-12-14, 0.2.10, FINISH-only adoption)
+
+Predecessor died provider-denied after the default e2e PASS; this closing
+pass adopts its evidence in `ports/_shared/evidence/rftoolsbase/filtergui-gate/`
+rather than redoing it, runs the missing SELFTEST leg on the final bytes,
+and writes this section, the slice report and the fresh gates. Adopted
+logs were re-read first and no step contradicted them, so no compile or
+default-e2e step was redone. Slot status first: 5/5 running, 11 waiting,
+no orphan rftoolsbase lease to adopt.
+
+### Gate (adopted `gate.log`, re-read)
+
+Standing blocked rows re-measured at `7ec3f5b` by name census over the SDK
+surface and all three stand: `blocked(no-neighbour-energy-read)` (only
+neighbour-shape/update names, no handle reads a neighbour block entity
+energy buffer), `blocked(no-open-book-handle)` (0 open-book names),
+`blocked(no-smartwrench-selector-block)` (0 selector names, no selector
+block in this port). Upstream semantics cited in the gate:
+`GuiFilterModule.java` lines 51-57, 79-81, 95-100, 221-245, 255-271 and
+`FilterModuleContainer.java` lines 38-48 (held module stays in hand while
+the GUI edits its stack in place; the Black/White choice rebuilds the
+filter data and syncs it). Pin surfaces present at `7ec3f5b`:
+`MenusServerHost::open_menu` (screen open, already used by the read view),
+`hook:menu_clicked` plus `MenuRef::slot_backing` (click routing),
+`ItemStack::apply_components` plus `PlayerRef::set_inventory_slot`
+(component write) and in-place menu reopening for the title. Verdict:
+EXPRESSIBLE as a minimal toggle — the read view last display slot
+(Native 26, screen slot 326) flips the bound module mode via the pure
+`toggle_filter_mode` rule (entries preserved, empty filter writes nothing).
+Deviation: upstream labelled Black/White image-choice button has no
+equivalent widget in `open_menu`; slot click plus title and line readback
+stand in for it. Tags, damage, component and mod choices and entry
+editing stay not ported.
+
+### Ladder (adopted logs, re-verified by reading)
+
+| Step | Evidence | Result |
+|---|---|---|
+| test red | `test-red.log` | exit 101 (`toggle_filter_mode` missing) |
+| test green / final | `test-green1.log`, `test-final.log` | **46 passed**, 0 failed (44 from 0.2.9 plus 2 toggle tests) |
+| clippy | `clippy-final.log` | exit 0, `CLIPPY_OK` |
+| fmt | `fmt-final.log`, `fmt-check1.log` | `FMT_OK` |
+| build x2 | `build-final1.log`, `build-final2.log` | **87,041 B**, SHA-256 `3271e855e4fe6906c5db5bc734f3ce52631bc39af527b539e8288ebf63fb8758`, byte-identical (`CMP_IDENTICAL`) |
+| check + fits | `check-fits-final.log` | `rftoolsbase 0.2.10 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | `verify-sdk-package-final.log` | 1/1, 13 checks ok (46 tests, clippy, check, fits, skills PASS) |
+| launcher game | `launcher-build-forwarded.log` (exit 7) then `launcher-build.log` pin-built override | `native-7ec3f5b-7aa041b21336`, rftoolsbase 0.2.10 only, exit 0 |
+| e2e default | `e2e-r2.log` scoped-local after `e2e-forwarded.log` exit 127 and `e2e-r1.log` EXIT:127 (harness `screen_title` ordering, fixed before r2) | A-R **PASS**, `EXIT:0` |
+| e2e SELFTEST | `e2e-fwd-attempt.log` (forwarded, exit 1, far side has no game binary) then `e2e-selftest.log` scoped-local with the pin-built launcher override | **FAIL** naming the observed entry, `EXIT:1` (closing pass, this run) |
+
+Package on disk re-measured by the closing pass: **87,041 B**, SHA-256
+`3271e855e4fe6906c5db5bc734f3ce52631bc39af527b539e8288ebf63fb8758`,
+unchanged by the SELFTEST leg (no rebuild was needed or performed).
+
+### In-game transcript (phase R, quoted from adopted `e2e-r2.log`)
+
+```
+== R fresh control: the mode-slot click on a fresh module stores nothing ==
+  fresh filter entry after the mode click (parsed): [{"count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  fresh view title after the mode click (parsed): 'Mode: Whitelist (0 entries)'
+== R: filter GUI mode toggle (Whitelist -> Blacklist -> Whitelist on the captured entries) ==
+  filter entry after the mode toggle (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:5,id:\"minecraft:diamond\"},{count:5,id:\"minecraft:emerald\"}],mode:\"Blacklist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  view title after the toggle (parsed): 'Mode: Blacklist (2 entries)'
+  parsed toggle line: 'Filter mode: Blacklist'
+  filter entry after the toggle-back (parsed): [Whitelist entry exact as captured]
+  toggle done: mode slot flipped Whitelist->Blacklist (component, title and line exact) and back to the exact captured entry
+PASS: ... the filter GUI mode toggle flips the captured module Whitelist->Blacklist (parsed component, title 'Mode: Blacklist (2 entries)' and toggle line exact) and back to the exact captured entry, and the same click on a fresh module stores nothing
+EXIT:0
+```
+
+Phases M and Q run unchanged exact in the same run (capture, read view,
+block entry, air and chest controls all parsed exact before and after R).
+Vision: `rftoolsbase-filter-toggle-screen.png` (copied into the evidence
+folder) was opened and read in the closing pass — it shows the view titled
+`Mode: Blacklist (2 entries)` with a diamond and an emerald in the first
+slots and the chat line `Filter mode: Blacklist`, agreeing with the parsed
+assertions in the same run.
+
+SELFTEST (closing pass, `e2e-selftest.log`): the harness exact form is
+`SELFTEST=1` flipping phase R only. It requires the toggle click to have
+flipped nothing, so the observed Blacklist write fails it:
+`FAIL: SELFTEST: the GUI mode toggle flipped the held module to Blacklist,
+so the assertion is alive (observed ...mode Blacklist...)` plus
+`EXIT:1`. The observed entry, not the title, is named (the title
+assertion sits after the SELFTEST block and is unreachable in that leg).
+
+### Coverage at this pin (0.2.10)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` editable GUI mode toggle | **tested** — R same run: fresh-module control stores nothing exact (entry and title `Mode: Whitelist (0 entries)` unchanged); captured module flips Whitelist to Blacklist (parsed component mode Blacklist with diamond x5 and emerald x5 exact, title `Mode: Blacklist (2 entries)`, line `Filter mode: Blacklist`) and back to the exact captured entry; screenshot read and matching; SELFTEST EXIT:1 |
+| `filter_module` editable GUI (tags, NBT/damage/component/mod choices, entry editing), non-chest inventories | **not ported** — mode toggle only this slice; capture and entry still write through phases M/Q |
+| `filter_module` (craft, sneak-capture, read view) | **tested** — M same run, unchanged exact |
+| `filter_module` sneak-click-a-block entry | **tested** — Q same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.10
+
+Adds the Filter Module editable GUI mode toggle at Horizon 7ec3f5b. The
+filter read view gains a mode slot: clicking it flips the held module
+between Whitelist and Blacklist with its entries preserved, proven in
+game on the captured diamond and emerald entries (parsed component exact
+with mode Blacklist, view title Mode Blacklist with 2 entries, toggle
+line exact, and back to the exact captured Whitelist entry), while the
+same click on a fresh module stores nothing. The fresh control and the
+toggle back make the leg fail capable, confirmed by the SELFTEST run
+failing at exactly that write. The three standing blocked rows were
+re-measured at 7ec3f5b and stand. Version 0.2.10; 46 tests green.
+
+### Next slice
+
+**Filter Module GUI entry editing (remove, then add, one entry by clicking
+read-view slots)** — the remaining not-ported filter GUI row above. Gate
+first against the same menu-click surface this slice proved
+(`hook:menu_clicked` with `MenuRef::slot_backing` Native routing on the
+tracked window): name which display slots route entry clicks and which
+return `blocked(symbol)`. It fits the same machines tier as the next
+action on the existing Filter Part and component. The in-game assertion:
+capture phase M, open the view, click the emerald display slot to remove
+that entry, and parse the held module — component reads diamond x5 only
+with mode unchanged, title reads `Mode: Whitelist (1 entries)`, and a
+second click on the removed slot changes nothing; the same click sequence
+on a fresh module changes nothing parsed; phases M, Q and R unchanged
+exact in the same run; SELFTEST inverts the removal and fails naming the
+observed entry. Re-measure `blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and
 `blocked(no-open-book-handle)` at the then-pin before other work.
