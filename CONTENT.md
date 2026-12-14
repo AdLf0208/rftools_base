@@ -170,3 +170,30 @@ each recorded with its jar evidence and pin surface in `notes.md`.
 
 - One more item: `rftoolsbase:crafting_card`.
 - One more recipe (result ×8) and advancement; creative tab extended.
+
+## Slice 6 (0.2.7, pin `11cd443`): the Smart Wrench select mode (air toggle)
+
+Carried from the same jar, byte for byte: the `smartwrench_select` item model
+(`item/handheld`, texture `item/smartwrenchselectitem`, 440 B). Written for
+26.3, following the slice-3 pattern: the item definition (`stick` template),
+the creative-tab entry and the lang lines (name + header / gold / info1 /
+info2, from the jar). No recipe and no advancement — the jar has neither for
+the select item; it is reached only by toggling the normal wrench in air
+(upstream `SmartWrenchItem.use`).
+
+Behaviour (minimum, gate in `notes.md`): a plain air use swaps the held
+stack between `rftoolsbase:smartwrench` and `rftoolsbase:smartwrench_select`
+(the mode is item identity upstream), carrying any
+`rftoolsbase:wrench_data` component (the selected master block) verbatim and
+announcing the new mode (`Smart wrench is now in focus mode.` / `... wrench
+mode.`). Block clicks are consumed as upstream's `useOn` SUCCESS, so only a
+true air use toggles; normal-mode rotation on the machine is unchanged.
+Selecting/associating a master block is not carried —
+`blocked(no-smartwrench-selector-block)`: no block in this port implements
+`ISmartWrenchSelector`.
+
+Not carried: `tablet`, `tablet_filled`, `manual` — each recorded with its
+jar evidence and pin surface in `notes.md`.
+
+- One more item: `rftoolsbase:smartwrench_select` (no recipe, as in the jar);
+  creative tab extended.

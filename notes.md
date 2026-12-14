@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.6**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.7**, mod API `0.2`, at
 Horizon **`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `0a875da` on
 2026-12-13, [`## Recut to 11cd443 + information screen / infused chain`](#recut-to-11cd443--information-screen--infused-chain-2026-12-13-023);
@@ -1327,3 +1327,195 @@ the held stack's item flips to `rftoolsbase:smartwrench_select` with the
 mode component reading select — then use it again and parse the flip back
 to `rftoolsbase:smartwrench`, with phase L's rotate-on-machine numbers
 unchanged exact in normal mode in the same run.
+
+## Smart Wrench select mode (2026-12-14, 0.2.7)
+
+### Gate (first, logged in `evidence/rftoolsbase/wrenchselect-gate/gate.log`)
+
+From the jar (`rftoolsbase-1.21-6.0.11.jar`) and the upstream clone
+(`McJtyMods/RFToolsBase` `1.21_neo`, analysis only) against the `11cd443`
+SDK surface:
+
+| Family | Jar evidence | Pin surface | Verdict |
+|---|---|---|---|
+| Air-click mode toggle | `SmartWrenchItem.use` (server): `MODE_WRENCH` item swaps to `SMARTWRENCH_SELECT` and back (mode is item identity, two registered items), copies `rftoolsbase:wrench_data` (selected block only) to the new stack, announces "Smart wrench is now in <mode> mode." (names `wrench` / `focus`) | `ItemPart::use_item`, `PlayerRef::selected_slot`/`inventory_slots`/`set_inventory_slot`, `Host::item_key` + `ItemStack::new`, component register/read/write (filter + crafting-card precedents in this port) — all present | **carried (minimum)** |
+| Block-click swallow | upstream `useOn` returns SUCCESS for every server block click, so a block click never toggles | `Hooks::right_click_block` broadcast (both sides) + `on_item_use_first` — present; the broadcast is required because the client prediction sends its air use on a Pass result before the server answer could retract it (measured in phase L) | **carried** |
+| Select-mode associate / select master | `ISmartWrenchSelector.selectBlock(player, clickedPos)` on the selected block's block entity | no block in this port implements it | `blocked(no-smartwrench-selector-block)` |
+| Sneak pickup (normal mode) | sneak-right-click a `BaseBlock` picks it up | unchanged from 0.2.4 | `blocked(wrench-pickup)` — stands, not retried |
+
+The `blocked(wrench-mode-component)` row from 0.2.4–0.2.6 is therefore
+**resolved for the air toggle**: the mode needs no component (it is item
+identity), and `rftoolsbase:wrench_data` is registered and carried verbatim
+across toggles so a future selector slice has the storage; nothing here
+writes a selection.
+
+### What landed (0.2.7)
+
+- `rftoolsbase:smartwrench_select` item: jar model + texture (440 B)
+  byte-for-byte, `stick` template declaration, jar lang (name + header /
+  gold / info1 / info2), creative-tab entry. **No recipe and no
+  advancement** — the jar has neither; the item is reached only by toggling.
+- Behaviour (minimum): a plain **air** use swaps the held stack between
+  `rftoolsbase:smartwrench` and `rftoolsbase:smartwrench_select` in the same
+  slot at the held count, carrying any `rftoolsbase:wrench_data` component,
+  and announces the new mode (`Smart wrench is now in focus mode.` /
+  `... wrench mode.`). The wrench tooltip gains the jar's `Mode:` and
+  `Block:` lines. Block clicks are consumed as upstream's `useOn` SUCCESS
+  (the `right_click_block` broadcast on both sides, server-exempting only
+  rotate and sneak activation on the machine), so only a true air use
+  toggles. Select-mode association is not carried (blocked row above).
+- Runtime: `WrenchMode` (`from_item`/`other`/`name`/`announce`),
+  `wrench_toggle`, `wrench_click_swallowed` — 4 new tests (33 → **37**).
+  TDD red first: the new tests failed to compile (exit 101, forwarded)
+  before the rules existed (`test-red.log`).
+- Deviations recorded, not faked: select-mode block association and
+  sneak-select-master have no implementing block in this port
+  (`blocked(no-smartwrench-selector-block)`); sneak pickup stays
+  `blocked(wrench-pickup)`; the toggle writes a fresh stack of the other item
+  (upstream `setItemInHand`), so any component other than `wrench_data`
+  (none can exist on a wrench today) would not carry.
+
+### Harness facts measured this slice (phase O had never run)
+
+- The pre-fix run (`e2e-red1-prefixed.log`, `EXIT:1`): the stone-floor click
+  in phase L flipped the wrench to focus mode — a block click fell through
+  to the air use. That measurement is why the swallow lives in the
+  `right_click_block` broadcast, not only in `on_item_use_first`.
+- `give_set` in phases M/N clears the whole inventory, so phase L's wrench
+  is gone by phase O (`e2e-red2-oharness.log`): O crafts a fresh wrench from
+  the same jar recipe (asserted consumed) before toggling.
+- `ctl use-item` after crafting aimed at the crafting table, so the click
+  was a block click and toggled nothing (`e2e-red3-oair.log`): O now aims at
+  the sky (`ctl look 0 -90`) and asserts `ctl state` target is `none` before
+  each air use.
+- `ctl messages` matched with `tail -1` kept returning the earlier focus
+  line after the flip-back (`e2e-red4-ochat.log`,
+  `e2e-red5-ochat2.log`; the game log shows both announcements 1 s apart):
+  the toggle-back announcement is asserted by exact presence in the chat
+  snapshot, re-read a few times. The exactness assertion is unchanged.
+- The guard wrapper resolves `tools/e2e.sh` from the caller cwd, so a
+  root-relative invocation exits 127 (`e2e-cwd127.log`); the run uses
+  `ports/rftoolsbase/tools/e2e.sh` from the campaign root.
+
+### Ladder (pin `11cd443`; `BUILD_LOCAL` unset forwarded first per step)
+
+All compile steps ran **forwarded** except where named: test **37 passed**
+forwarded · clippy 0 warnings (local slot; the runner does not forward
+step=clippy — the crafting-card precedent; the predecessor's `clippy3.log`
+unused-import failure was already fixed in the adopted tree, and no lint,
+`borrow_deref_ref` included, fires on the final bytes) · fmt clean forwarded ·
+build ×2 forwarded byte-identical · check forwarded exit 0. **Fits** forwarded
+failed (`no SDK release for a build starting 11cd443`,
+`fits-forwarded-final.log`), so fits ran scoped-local after that logged
+failure (`11cd443 made for`, exit 0; the 0.2.3/0.2.5/0.2.6 precedent).
+`verify-sdk-package.py` 1/1. Only **step=e2e** went scoped-local: the forwarded
+run failed with the known precedent (launcher `GAME` env not carried remotely —
+`missing horizon-client: …/target/horizon-cargo/fast/horizon-client`,
+`e2e-forwarded-finish.log`), so `BUILD_LOCAL=1` was used for step=e2e only.
+Launcher build: `native-11cd443-3ea676203d21`, rftoolsbase 0.2.7.
+
+Note on adopted bytes: this slice was finished by an adoption respawn. The
+predecessor's 0.2.7 candidate (79,643 B, `f167aebc…`) was re-verified
+(test/clippy/fmt/build/check all reproduced), then one stale packed token
+was fixed before the final ladder — `README.md` still named manifest 0.2.6 —
+and the package rebuilt. The delivered package below is that rebuild;
+production behaviour is the adopted code, and the e2e legs were re-run on
+the delivered bytes.
+
+Package: **79,643 B**, SHA-256
+`7518bdbace357389f25fe26daae455f9a5fe92736b53dbcb53dcb9c23f0850bb`, 96 entries.
+Evidence: `ports/_shared/evidence/rftoolsbase/wrenchselect/` (plus the gate
+in `wrenchselect-gate/`).
+
+### In-game transcript (quoted from `e2e.log`, same run as A–N)
+
+```
+== L: smartwrench crafts (  i/ l /l  ), rotates the machine, stone is untouched ==
+  smartwrench pattern -> 'rftoolsbase:smartwrench x1'
+  before wrench: state 'rftoolsbase:machine_infuser[facing=north]' (energy=600 infusing=0 block=0 shard=1 target=1@256)
+  after wrench on machine: state 'rftoolsbase:machine_infuser[facing=east]' (expected facing=east)
+  machine after wrench: facing east, numbers unchanged exact, wrench=1
+== L control: the same wrench right-click on the stone floor does nothing ==
+  stone control done: machine numbers+facing unchanged exact, wrench=1
+== O: the smartwrench air use toggles normal <-> select and back ==
+  fresh smartwrench pattern -> 'rftoolsbase:smartwrench x1'
+  wrench entry before the air use (parsed): [{"count":1,"item":"rftoolsbase:smartwrench","slot":8}]
+  crosshair target while aimed at the sky: 'none'
+  held entry after the air use (parsed): [{"count":1,"item":"rftoolsbase:smartwrench_select","slot":8}]
+  parsed mode announcement: 'Smart wrench is now in focus mode.'
+  toggle done: smartwrench=0, smartwrench_select=1 (same slot, no component stored), announcement exact
+  held entry after the second air use (parsed): [{"count":1,"item":"rftoolsbase:smartwrench","slot":8}]
+  parsed mode announcement: 'Smart wrench is now in wrench mode.'
+  toggle back done: smartwrench=1, smartwrench_select=0 (same slot), announcement exact
+PASS: …
+EXIT:0
+```
+
+Vision: `rftoolsbase-filter-screen.png` and `rftoolsbase-card-screen.png`
+(the M/N screenshots, copied into the evidence folder) were opened and
+read — the filter read view titled `Mode: Whitelist (2 entries)` with a
+diamond and an emerald in its first slots and the capture line in chat, and
+the card GUI showing the machine_frame grid (iron/lapis/gold) with the
+frame in the result slot and the card ×8 selected — both matching the
+parsed assertions in the same run. Phase O is headless inventory parsing;
+no screenshot is taken for it.
+
+SELFTEST=1: `FAIL: SELFTEST: the air use flipped the wrench to
+rftoolsbase:smartwrench_select, so the assertion is alive` + `EXIT:1`
+(`e2e-selftest.log`). (SELFTEST moved from N to O this slice; N keeps its
+store/empty/stone assertions and L its rotate numbers plus stone control
+in the same run.)
+
+### Coverage at this pin (0.2.7)
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` block + BE + menu/tooltip | **tested** — A–G same run |
+| `machine_frame` recipe | **tested** — H |
+| `infused_diamond` / `infused_enderpearl` | **tested** — I/J |
+| `information_screen` block/item | **tested (placement)** — K |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — unchanged |
+| `smartwrench` (normal mode: craft, tooltip, rotate) | **tested** — L same run (facing north→east, numbers unchanged exact, stone control) |
+| `smartwrench` air mode toggle (`smartwrench_select` item, `wrench_data` carry, announcements) | **tested** — O same run: fresh wrench crafted x1 consumed; sky-aimed air use flips the parsed held entry to `rftoolsbase:smartwrench_select` x1 in the same slot (no component stored) with the exact focus announcement, second air use flips back exact with the wrench announcement; L's block clicks in the same run toggle nothing; SELFTEST EXIT:1. The `blocked(wrench-mode-component)` row is resolved for the toggle |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — no `ISmartWrenchSelector` block in this port; `rftoolsbase:wrench_data` is registered and carried, nothing writes a selection |
+| `smartwrench` sneak pickup | `blocked(wrench-pickup)` — unchanged from 0.2.4 |
+| `filter_module` (craft, sneak-capture from a chest, Mode/contents read view) | **tested** — M same run (craft consumed, title/slots/capture line/component exact, chest unchanged, empty-hand control; screenshot read and matching) |
+| `filter_module` editable GUI (mode toggle, tags, NBT/damage), sneak-click-a-block, non-chest inventories | **not ported** — read view only; capture always writes Whitelist |
+| `crafting_card` (craft ×8, GUI store, component read-back) | **tested** — N same run (x8 consumed exact 0; empty close stores nothing; machine_frame grid stores the exact component with ingredients returned; stone grid stores nothing; screenshot read and matching) |
+| `crafting_card` invalid-grid storage, JEI transfer fill, grid prefill on reopen, per-stack-1 storage | **not ported** — station GUI only; valid recipes only; x8 stack shares one recipe |
+| `tablet`, `tablet_filled` | **not ported** — no `ITabletSupport` consumer in this port |
+| `manual` | `blocked(no-open-book-handle)` — unchanged |
+| shard ores/worldgen, `security_manager` (unregistered in 1.21), Patchouli guide | **not ported** (worldgen-last) |
+
+### Changelog 0.2.7
+
+Adds the Smart Wrench select mode: `rftoolsbase:smartwrench_select` (the
+jar's mode-variant item, no recipe as upstream) reached by a plain air use
+of the normal wrench, which swaps the held stack between the two items in
+the same slot, carries any selected-block component, and announces the new
+mode (focus, then wrench on the way back) — proven in game by exact parsed
+inventory entries flipping to the select item and back, with the normal
+mode's rotate-on-machine numbers and stone control unchanged exact in the
+same run. Block clicks never toggle. Select-mode block association stays
+blocked on the absent selector-block surface, and sneak pickup stays
+blocked. Version 0.2.7; 37 tests green.
+
+### Next slice
+
+**The Smart Wrench sneak pickup** — the `blocked(wrench-pickup)` row above,
+unchanged since 0.2.4. Gate it first: upstream sneak-right-click on a
+`BaseBlock` sets the block air and gives its item (with contents/level as
+the block's own rules dictate); the gate must name the pin surfaces for
+reading the sneak state at the block click, removing the block, and giving
+the item stack (absent surface → `blocked(symbol)` precise, no inert carry).
+It fits the same `machines` tier as a third action on the existing wrench
+Part. The in-game assertion that would prove it: with the wrench held
+(`ctl key shift down`), interact the placed `rftoolsbase:machine_infuser`
+at [202, 101, 0] and parse `ctl block` — the cell reads `minecraft:air` —
+and `ctl inventory` — the machine item is back x1 with its exact pre-pickup
+`/rftoolsbase info` numbers readable after re-placing it — with the same
+sneak-click on the stone floor (still `minecraft:stone`, wrench still held)
+as the no-effect control, and phase L's plain-click rotate unchanged exact
+in the same run. Re-measure the standing blocked rows
+(`no-neighbour-energy-read`, `no-smartwrench-selector-block`,
+`no-open-book-handle`) at the then-pin before other work.

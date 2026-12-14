@@ -61,9 +61,15 @@
 #     on the card (parsed component + store line exact, ingredients returned
 #     unconsumed); a stone-filled grid stores nothing and leaves the stored
 #     recipe exact (no-effect controls)
+#  O  a fresh smartwrench (crafted here, since M/N give_set clears the
+#     inventory) toggles in air: a plain use flips the held
+#     stack rftoolsbase:smartwrench -> rftoolsbase:smartwrench_select (exact
+#     parsed inventory entry, same slot, x1, no component stored) with the
+#     'now in focus mode' announcement, and a second air use flips it back
+#     ('now in wrench mode')
 #
-# SELFTEST=1 flips N's assertion (it requires the crafting_card pattern to
-# craft nothing), proving the new-family leg can fail.
+# SELFTEST=1 flips O's assertion (it requires the air use to leave the
+# wrench in normal mode), proving the new-family leg can fail.
 set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFB_DEBUG:-}" ] || set -x
@@ -827,10 +833,6 @@ place_one minecraft:redstone 103
 place_one minecraft:paper 104
 card_result=$(craft_result)
 echo "  crafting_card pattern -> '$card_result'"
-if [ "$SELFTEST" = 1 ]; then
-    echo "(selftest: asserting the crafting_card pattern crafts nothing)"
-    [ "$card_result" = "empty" ] || fail "SELFTEST: the crafting_card pattern crafted $card_result, so the assertion is alive"
-fi
 [ "$card_result" = "rftoolsbase:crafting_card x8" ] \
     || fail "the crafting_card recipe did not craft x8 (got '$card_result'; grid $(grid_items))"
 take_result
@@ -965,5 +967,90 @@ echo "  card entry after the stone close (parsed): $CARD_AFTER_STONE"
 [ "$(count_item minecraft:stone)" -eq "$STONE_BEFORE" ] \
     || fail "the stone control changed the stone count: $STONE_BEFORE -> $(count_item minecraft:stone)"
 echo "  stone control done: nothing stored, stored recipe unchanged exact, stone=$(count_item minecraft:stone)"
+echo "== O: the smartwrench air use toggles normal <-> select and back =="
+# Phases M/N each give_set (which clears the inventory), so phase L's wrench is
+# gone by here (measured: the first O run found no wrench in the hotbar); O
+# crafts a fresh one from the same jar recipe, then toggles it.
+give_set minecraft:iron_ingot 1 minecraft:lapis_lazuli 2
+open_table "$SX" 101 12
+place_one minecraft:iron_ingot 102
+place_one minecraft:lapis_lazuli 104
+place_one minecraft:lapis_lazuli 106
+O_WRENCH_RESULT=$(craft_result)
+echo "  fresh smartwrench pattern -> '$O_WRENCH_RESULT'"
+[ "$O_WRENCH_RESULT" = "rftoolsbase:smartwrench x1" ] \
+    || fail "the phase-O smartwrench recipe did not craft (got '$O_WRENCH_RESULT'; grid $(grid_items))"
+take_result
+[ "$(count_item rftoolsbase:smartwrench)" -eq 1 ] || fail "the phase-O smartwrench is not in the inventory ($(count_item rftoolsbase:smartwrench))"
+[ "$(count_item minecraft:iron_ingot)" -eq 0 ] || fail "the phase-O iron ingot was not consumed"
+[ "$(count_item minecraft:lapis_lazuli)" -eq 0 ] || fail "the phase-O lapis was not consumed ($(count_item minecraft:lapis_lazuli) left)"
+ctl close >/dev/null 2>&1 || true
+ctl wait 3 >/dev/null
+WRENCH_SLOT_O=$(ctl inventory | jq -r '[.hotbar[] | select(.item == "rftoolsbase:smartwrench")][0].slot')
+[ -n "$WRENCH_SLOT_O" ] && [ "$WRENCH_SLOT_O" != null ] \
+    || fail "the phase-O smartwrench is not in the hotbar for the toggle: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((WRENCH_SLOT_O + 1)) >/dev/null
+ctl wait 3 >/dev/null
+WRENCH_BEFORE=$(ctl inventory | jq -c --argjson s "$WRENCH_SLOT_O" '[.hotbar[], .main[] | select(.slot == $s)]')
+echo "  wrench entry before the air use (parsed): $WRENCH_BEFORE"
+[ "$WRENCH_BEFORE" = "[{\"count\":1,\"item\":\"rftoolsbase:smartwrench\",\"slot\":$WRENCH_SLOT_O}]" ] \
+    || fail "the held stack before the toggle is not the exact normal wrench x1: $WRENCH_BEFORE"
+# A true air use needs the crosshair off every block: after crafting, the
+# player stands beside the table aimed at it, and a block click is swallowed
+# by the wrench broadcast without toggling (measured: the first O run's
+# use-item left the held stack untouched). Aim at the sky and prove the
+# crosshair targets nothing before each use.
+aim_air() {
+    ctl look 0 -90 >/dev/null || fail "looking at the sky failed"
+    ctl wait 3 >/dev/null
+    local target
+    target=$(ctl state | jq -r '.target.block // "none"')
+    echo "  crosshair target while aimed at the sky: '$target'"
+    [ "$target" = "none" ] || [ "$target" = "minecraft:air" ] \
+        || fail "the crosshair still targets '$target', so the use would be a block click, not air"
+}
+aim_air
+ctl use-item >/dev/null || fail "the air use of the smartwrench failed"
+ctl wait 8 >/dev/null
+SELECT_AFTER=$(ctl inventory | jq -c --argjson s "$WRENCH_SLOT_O" '[.hotbar[], .main[] | select(.slot == $s)]')
+echo "  held entry after the air use (parsed): $SELECT_AFTER"
+if [ "$SELFTEST" = 1 ]; then
+    echo "(selftest: asserting the air use left the wrench in normal mode)"
+    [ "$(count_item rftoolsbase:smartwrench_select)" = 0 ] \
+        || fail "SELFTEST: the air use flipped the wrench to rftoolsbase:smartwrench_select, so the assertion is alive"
+fi
+[ "$SELECT_AFTER" = "[{\"count\":1,\"item\":\"rftoolsbase:smartwrench_select\",\"slot\":$WRENCH_SLOT_O}]" ] \
+    || fail "the air use did not flip the held stack to the exact select wrench x1 in slot $WRENCH_SLOT_O: $SELECT_AFTER"
+[ "$(count_item rftoolsbase:smartwrench)" -eq 0 ] || fail "a normal smartwrench survived the toggle ($(count_item rftoolsbase:smartwrench) left)"
+[ "$(count_item rftoolsbase:smartwrench_select)" -eq 1 ] || fail "the select wrench is not x1 after the toggle ($(count_item rftoolsbase:smartwrench_select))"
+FOCUS_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep "Smart wrench is now in" | tail -1 || true)
+echo "  parsed mode announcement: '$FOCUS_LINE'"
+[ "$FOCUS_LINE" = "Smart wrench is now in focus mode." ] \
+    || fail "the toggle announcement is '$FOCUS_LINE'"
+echo "  toggle done: smartwrench=0, smartwrench_select=1 (same slot, no component stored), announcement exact"
+aim_air
+ctl use-item >/dev/null || fail "the second air use of the wrench failed"
+ctl wait 8 >/dev/null
+WRENCH_BACK=$(ctl inventory | jq -c --argjson s "$WRENCH_SLOT_O" '[.hotbar[], .main[] | select(.slot == $s)]')
+echo "  held entry after the second air use (parsed): $WRENCH_BACK"
+[ "$WRENCH_BACK" = "[{\"count\":1,\"item\":\"rftoolsbase:smartwrench\",\"slot\":$WRENCH_SLOT_O}]" ] \
+    || fail "the second air use did not flip the held stack back to the exact normal wrench x1: $WRENCH_BACK"
+[ "$(count_item rftoolsbase:smartwrench_select)" -eq 0 ] || fail "a select wrench survived the toggle back ($(count_item rftoolsbase:smartwrench_select) left)"
+# The toggle-back announcement is asserted by exact presence in the chat
+# snapshot, re-read a few times (measured: `tail -1` over the matches kept
+# returning the earlier focus line even seconds after the flip — the game log
+# shows both lines 1 s apart — so match the exact new line instead of
+# position). The exactness assertion below is unchanged: no wrench-mode line,
+# no pass.
+WRENCH_LINE=""
+for _try in 1 2 3 4 5 6; do
+    WRENCH_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Smart wrench is now in wrench mode." | head -1 || true)
+    [ "$WRENCH_LINE" = "Smart wrench is now in wrench mode." ] && break
+    ctl wait 2 >/dev/null
+done
+echo "  parsed mode announcement: '$WRENCH_LINE'"
+[ "$WRENCH_LINE" = "Smart wrench is now in wrench mode." ] \
+    || fail "the toggle-back announcement is '$WRENCH_LINE'"
+echo "  toggle back done: smartwrench=1, smartwrench_select=0 (same slot), announcement exact"
 
-echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing"
+echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact)"

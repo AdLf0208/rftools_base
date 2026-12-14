@@ -20,14 +20,14 @@ use mod_api::{
     HostBlockStates, HostSide, HostTransaction, Identifier, InteractionResult, ItemPart, ItemPlace,
     ItemStack, LevelRef, MenuReplace, ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent,
     OnItemUseFirstEvent, PlayerRef, RecipeInput, RegisterCommandsEvent, Registrar,
-    RegistrationContext, RunModCommandEvent, Screen, ScreenDrawEvent, ScreenEvent, ServerHost,
-    StationClosingEvent, Tag, Text, TooltipEvent, UseItemEvent,
+    RegistrationContext, RightClickBlockEvent, RunModCommandEvent, Screen, ScreenDrawEvent,
+    ScreenEvent, ServerHost, StationClosingEvent, Tag, Text, TooltipEvent, UseItemEvent,
 };
 
 use runtime::{
     CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FilterAction,
     FilterData, FilterEntry, FilterMode, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine,
-    card_store,
+    WrenchMode, card_store, wrench_toggle,
 };
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
@@ -53,8 +53,16 @@ const KEY_INFUSED: &str = "infused";
 const TOOLTIP_YELLOW: u32 = 0xFFFF_FF55;
 /// The screen's text colour, the same grey the retired port drew.
 const SCREEN_GREY: u32 = 0xFF40_4040;
-/// The Smart Wrench item (`SmartWrenchItem`); carried in its normal mode only.
+/// The Smart Wrench item (`SmartWrenchItem`, `MODE_WRENCH`).
 const SMARTWRENCH: &str = "rftoolsbase:smartwrench";
+/// The select-mode Smart Wrench item (`SmartWrenchItem`, `MODE_SELECT`):
+/// reached only by toggling the normal wrench in air (the jar has no recipe).
+const SMARTWRENCH_SELECT: &str = "rftoolsbase:smartwrench_select";
+/// The component the selected master block travels in (jar `WrenchData`,
+/// upstream component `rftoolsbase:wrench_data`): a port-chosen flat shape
+/// `{dimension, x, y, z}` — nothing in this port writes a selection yet (no
+/// block implements `ISmartWrenchSelector`), but a toggle carries it over.
+const COMPONENT_WRENCH_DATA: &str = "rftoolsbase:wrench_data";
 /// The Filter Module item (`FilterModuleItem`); carried as capture + read view.
 const FILTER_MODULE: &str = "rftoolsbase:filter_module";
 /// The Crafting Card item (`CraftingCardItem`); carried as craft + store + read.
@@ -67,10 +75,15 @@ const CRAFTING_MENU: &str = "minecraft:crafting";
 const COMPONENT_FILTER: &str = "rftoolsbase:filter";
 /// The inventory this slice captures from: a vanilla chest.
 const CHEST: &str = "minecraft:chest";
-/// The wrench tooltip's two lines, jar lang `message.rftoolsbase.smartwrench.header/.gold`.
+/// The wrench tooltip's header line, jar lang
+/// `message.rftoolsbase.smartwrench.header` (the select item's header is the
+/// same string).
 const WRENCH_HEADER: &str = "General Smart Wrench. Right-click on air to change mode";
+/// The normal-mode gold line, jar lang `message.rftoolsbase.smartwrench.gold`.
 const WRENCH_GOLD: &str =
     "Use as a normal wrench: sneak-right-click to pick up and right-click to rotate";
+/// The select-mode gold line, jar lang `message.rftoolsbase.smartwrench_select.gold`.
+const WRENCH_SELECT_GOLD: &str = "Use as a block selector: sneak-right-click to select master block and right-click to associate blocks with master";
 
 // ---------------------------------------------------------------------------
 // The declarations: the block entity type, its energy and slots, and the item
@@ -225,24 +238,60 @@ impl ItemPart for MachineItem {
 
 #[mod_api::horizon_part]
 impl ItemPart for SmartWrenchItem {
-    /// The jar's two tooltip lines (`SmartWrenchItem.addInformation` keys
-    /// `smartwrench.header/.gold`). The `Mode:`/`Block:` lines name the
-    /// select-mode state this port does not carry, so they are not added.
-    fn tooltip(&self, _host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
+    /// The jar's tooltip lines for the held stack's mode
+    /// (`SmartWrenchItem.addInformation`): the shared header, the mode's gold
+    /// line, then `Mode: <name>` (lang `.info1`) and `Block: <selected>` (lang
+    /// `.info2`, `<not selected>` while no master block is stored).
+    fn tooltip(&self, host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
+        let mode = WrenchMode::from_item(&event.stack.item().id(host)).unwrap_or_default();
+        let gold = match mode {
+            WrenchMode::Wrench => WRENCH_GOLD,
+            WrenchMode::Select => WRENCH_SELECT_GOLD,
+        };
         event.lines.push((Text::literal(WRENCH_HEADER), u32::MAX));
-        event.lines.push((Text::literal(WRENCH_GOLD), u32::MAX));
+        event.lines.push((Text::literal(gold), u32::MAX));
+        event
+            .lines
+            .push((Text::literal(format!("Mode: {}", mode.name())), u32::MAX));
+        event.lines.push((
+            Text::literal(format!("Block: {}", selected_block_text(event.stack))),
+            u32::MAX,
+        ));
     }
 
-    /// The wrench's first say on a block click, before the block's own use
-    /// (the machine's menu would otherwise swallow the click): a plain
-    /// right-click turns the machine one quarter turn. Sneak-click (the
-    /// upstream pickup) and every other block fall through untouched.
+    /// The wrench's first say on a block click, before the block's own use.
     fn on_item_use_first(
         &self,
         host: &mut dyn ServerHost,
         event: &mut OnItemUseFirstEvent<'_>,
     ) -> Option<InteractionResult> {
-        wrench_rotate(host, event.click.player, event.click.pos)
+        let mode = WrenchMode::from_item(&event.stack.item().id(&*host))?;
+        wrench_block_click(host, event.click.player, event.click.pos, mode)
+    }
+
+    /// An air use (`SmartWrenchItem.use`): swap the held stack to the other
+    /// mode's item, carry any selected-block component over, and announce the
+    /// new mode. Block clicks never reach here: the `right_click_block`
+    /// broadcast swallows them on both sides, as upstream's `useOn` returns
+    /// SUCCESS for every block click.
+    fn use_item(
+        &self,
+        host: HostSide<'_>,
+        event: &mut UseItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let HostSide::Server(server) = host else {
+            return None;
+        };
+        if event.hand != Hand::Main {
+            return None;
+        }
+        let player = server.player(event.player)?;
+        if player.is_spectator(&*server) == Some(true) {
+            return None;
+        }
+        let mode = toggle_held_wrench(server, player)?;
+        let _ = player.tell(server, Text::literal(mode.announce()));
+        Some(InteractionResult::Success)
     }
 }
 
@@ -715,12 +764,47 @@ fn tag_field<'a>(compound: &'a Compound, name: &str) -> Option<&'a Tag> {
         .map(|(_, value)| value)
 }
 
-/// Turn the machine at `pos` one quarter turn, when the wrench's rules say so
-/// ([`runtime::wrench_action`]); `None` leaves the click to its normal path.
-fn wrench_rotate(
+/// One block click with a wrench in hand, in `mode`.
+///
+/// Upstream's `useOn` answers SUCCESS for every server block click (both
+/// modes), so a block click never toggles the mode — only an air use does.
+/// This pin's `use_item` also fires after a block click nothing consumed, so
+/// the swallow lives here: normal mode on the machine rotates it (the 0.2.4
+/// behaviour, unchanged), a sneak click on the machine falls through to the
+/// block's own use (activation; the pickup itself is still a gap), and every
+/// other block click — select mode included, whose associate action has no
+/// implementing block in this port — is consumed untouched.
+/// The server-side half of the block-click swallow: whether this wrench
+/// click is swallowed, reading the target and the sneak state the broadcast
+/// event does not carry. A spectator's clicks are never swallowed; a click
+/// whose target cannot be read falls through untouched.
+fn wrench_click_swallowed_by(
     host: &mut dyn ServerHost,
     player_id: u128,
     pos: [i32; 3],
+    mode: WrenchMode,
+) -> bool {
+    let Some(player) = host.player(player_id) else {
+        return false;
+    };
+    if player.is_spectator(&*host) == Some(true) {
+        return false;
+    }
+    let Some(level) = player.level(&*host) else {
+        return false;
+    };
+    let Some(block) = level.block(&*host, pos) else {
+        return false;
+    };
+    let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
+    runtime::wrench_click_swallowed(mode, sneaking, block.id(&*host) == MACHINE_INFUSER)
+}
+
+fn wrench_block_click(
+    host: &mut dyn ServerHost,
+    player_id: u128,
+    pos: [i32; 3],
+    mode: WrenchMode,
 ) -> Option<InteractionResult> {
     let player = host.player(player_id)?;
     if player.is_spectator(&*host) == Some(true) {
@@ -728,20 +812,79 @@ fn wrench_rotate(
     }
     let level = player.level(&*host)?;
     let block = level.block(&*host, pos)?;
+    let is_machine = block.id(&*host) == MACHINE_INFUSER;
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
-    if runtime::wrench_action(sneaking, block.id(&*host) == MACHINE_INFUSER)
-        != runtime::WrenchAction::Rotate
-    {
+    if mode == WrenchMode::Wrench {
+        match runtime::wrench_action(sneaking, is_machine) {
+            runtime::WrenchAction::Rotate => {
+                let state = level.block_state(&*host, pos)?;
+                let states = host.block_states();
+                let facing = state.property(&states, "facing").ok()??;
+                let next = runtime::next_facing(facing)?;
+                let rotated = state.with(&states, "facing", next).ok()?;
+                let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+                let _ = level.set_block(host, pos, rotated, flags);
+            }
+            // Sneak on the machine: the upstream pickup falls through to the
+            // block's own activation here (recorded gap, unchanged).
+            runtime::WrenchAction::Pickup => return None,
+            runtime::WrenchAction::NoEffect => {}
+        }
+    } else if sneaking && is_machine {
         return None;
     }
-    let state = level.block_state(&*host, pos)?;
-    let states = host.block_states();
-    let facing = state.property(&states, "facing").ok()??;
-    let next = runtime::next_facing(facing)?;
-    let rotated = state.with(&states, "facing", next).ok()?;
-    let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
-    let _ = level.set_block(host, pos, rotated, flags);
     Some(InteractionResult::SuccessServer)
+}
+
+/// Swap the wrench in the player's selected slot to the other mode's item
+/// (`SmartWrenchItem.use`): a fresh stack of the other item at the held count,
+/// the selected-block component carried verbatim when present, written back
+/// through the inventory slot. Returns the new mode.
+fn toggle_held_wrench(host: &mut dyn ServerHost, player: PlayerRef) -> Option<WrenchMode> {
+    let slot = u32::try_from(player.selected_slot(&*host)?).ok()?;
+    let held = player
+        .inventory_slots(&*host)?
+        .into_iter()
+        .find(|(at, _)| *at == slot)
+        .map(|(_, stack)| stack)?;
+    let (mode, item) = wrench_toggle(&held.item().id(&*host))?;
+    let mut next = stack_of(&*host, item, held.count())?;
+    if let Some(tag) = held
+        .components()
+        .and_then(|patch| patch.as_nbt().get(&COMPONENT_WRENCH_DATA.into()))
+        .cloned()
+    {
+        let patch: Compound = [(COMPONENT_WRENCH_DATA.into(), tag)].into_iter().collect();
+        if !next.apply_components(&patch).is_ok() {
+            return None;
+        }
+    }
+    player.set_inventory_slot(host, slot, Some(next)).ok()?;
+    Some(mode)
+}
+
+/// The selected master block a wrench stack carries, as the tooltip's
+/// `Block:` line reads it (`<not selected>` while none is stored). The flat
+/// `{dimension, x, y, z}` shape is this port's; no writer exists yet.
+fn selected_block_text(stack: &ItemStack) -> String {
+    let Some(Tag::Compound(value)) = stack
+        .components()
+        .and_then(|patch| patch.as_nbt().get(&COMPONENT_WRENCH_DATA.into()))
+    else {
+        return "<not selected>".to_owned();
+    };
+    let dimension = match tag_field(value, "dimension") {
+        Some(Tag::String(text)) => text.to_string_lossy(),
+        _ => return "<not selected>".to_owned(),
+    };
+    let coord = |name: &str| match tag_field(value, name) {
+        Some(Tag::Int(coord)) => Some(*coord),
+        _ => None,
+    };
+    match (coord("x"), coord("y"), coord("z")) {
+        (Some(x), Some(y), Some(z)) => format!("{dimension} {x}, {y}, {z}"),
+        _ => "<not selected>".to_owned(),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1204,6 +1347,8 @@ impl Hooks for Mod {
         r.item_part(item, MachineItem);
         let wrench = r.item_key(SMARTWRENCH);
         r.item_part(wrench, SmartWrenchItem);
+        let wrench_select = r.item_key(SMARTWRENCH_SELECT);
+        r.item_part(wrench_select, SmartWrenchItem);
         let filter = r.item_key(FILTER_MODULE);
         r.item_part(filter, FilterItem);
         let card = r.item_key(CRAFTING_CARD);
@@ -1211,13 +1356,46 @@ impl Hooks for Mod {
     }
 
     /// Register `rftoolsbase:infused`, the item component the machine's level travels in,
-    /// `rftoolsbase:filter`, the component a captured filter travels in, and
-    /// `rftoolsbase:crafting_card`, the component a stored recipe travels in. The content is
-    /// refused at load when an id is unknown, so all must be pushed here.
+    /// `rftoolsbase:filter`, the component a captured filter travels in,
+    /// `rftoolsbase:crafting_card`, the component a stored recipe travels in, and
+    /// `rftoolsbase:wrench_data`, the component a wrench's selected master block travels in.
+    /// The content is refused at load when an id is unknown, so all must be pushed here.
     fn component_types(&self, _context: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
         event.types.push(COMPONENT_INFUSED.to_owned());
         event.types.push(COMPONENT_FILTER.to_owned());
         event.types.push(COMPONENT_CARD.to_owned());
+        event.types.push(COMPONENT_WRENCH_DATA.to_owned());
+    }
+
+    /// A right click on a block with a wrench in hand, on both sides before
+    /// anything else runs: swallow it (upstream `useOn` SUCCESS) so the
+    /// click can never fall through to the air use that toggles the mode.
+    /// The broadcast is the only point both sides share — the client
+    /// prediction sends its air use on a Pass block result before the
+    /// server's `on_item_use_first` answer could retract it (measured in
+    /// phase L) — so the client cancels every wrench click, while the
+    /// server exempts the two clicks the machine must still hear (rotate,
+    /// sneak activation; [`runtime::wrench_click_swallowed`]). The click
+    /// packet still reaches the server either way; its exemption there is
+    /// authoritative. Spectators are left alone.
+    fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+        let Some(stack) = event.click.stack else {
+            return Flow::Continue;
+        };
+        let mode = match &host {
+            HostSide::Server(server) => WrenchMode::from_item(&stack.item().id(&**server)),
+            HostSide::Client(client) => WrenchMode::from_item(&stack.item().id(&**client)),
+        };
+        let Some(mode) = mode else {
+            return Flow::Continue;
+        };
+        if let HostSide::Server(server) = host
+            && !wrench_click_swallowed_by(server, event.click.player, event.click.pos, mode)
+        {
+            return Flow::Continue;
+        }
+        *event.cancellation_result = InteractionResult::SuccessServer;
+        Flow::Cancel
     }
 
     /// A card GUI station closing: store its grid's recipe on the card, when

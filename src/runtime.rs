@@ -182,6 +182,92 @@ pub fn wrench_action(sneaking: bool, target_is_machine: bool) -> WrenchAction {
     }
 }
 
+/// The normal-mode Smart Wrench item (`VariousModule.SMARTWRENCH`).
+pub const SMARTWRENCH_ITEM: &str = "rftoolsbase:smartwrench";
+/// The select-mode Smart Wrench item (`VariousModule.SMARTWRENCH_SELECT`): no
+/// recipe of its own, reached only by toggling the normal wrench in air.
+pub const SMARTWRENCH_SELECT_ITEM: &str = "rftoolsbase:smartwrench_select";
+
+/// One Smart Wrench mode. Upstream carries the mode as item identity — two
+/// registered items built with a `SmartWrenchMode` each — never as stack
+/// data; the `rftoolsbase:wrench_data` component holds the selected block.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WrenchMode {
+    /// `MODE_WRENCH`: right-click rotates, sneak-right-click picks up.
+    #[default]
+    Wrench,
+    /// `MODE_SELECT`: right-click associates blocks with the selected master.
+    Select,
+}
+
+impl WrenchMode {
+    /// The mode's display name, McJtyLib `SmartWrenchMode.getName()`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Wrench => "wrench",
+            Self::Select => "focus",
+        }
+    }
+
+    /// The item id that carries this mode.
+    #[must_use]
+    pub const fn item(self) -> &'static str {
+        match self {
+            Self::Wrench => SMARTWRENCH_ITEM,
+            Self::Select => SMARTWRENCH_SELECT_ITEM,
+        }
+    }
+
+    /// The other mode.
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Wrench => Self::Select,
+            Self::Select => Self::Wrench,
+        }
+    }
+
+    /// The line `SmartWrenchItem.use` tells the player after a toggle.
+    #[must_use]
+    pub fn announce(self) -> String {
+        format!("Smart wrench is now in {} mode.", self.name())
+    }
+
+    /// The mode an item id carries, or `None` for an item that is no wrench.
+    #[must_use]
+    pub fn from_item(item: &str) -> Option<Self> {
+        match item {
+            SMARTWRENCH_ITEM => Some(Self::Wrench),
+            SMARTWRENCH_SELECT_ITEM => Some(Self::Select),
+            _ => None,
+        }
+    }
+}
+
+/// The air-use toggle (`SmartWrenchItem.use`): the mode the held wrench
+/// becomes and the item id of that mode's stack, or `None` when the held
+/// item is none of the wrench's two.
+#[must_use]
+pub fn wrench_toggle(item: &str) -> Option<(WrenchMode, &'static str)> {
+    let next = WrenchMode::from_item(item)?.other();
+    Some((next, next.item()))
+}
+
+/// Whether a block click made with a wrench in hand is swallowed (the
+/// upstream `useOn` SUCCESS that keeps a block click from ever becoming the
+/// air use that toggles the mode). The two clicks that must still reach the
+/// machine are exempt: a plain normal-mode click (rotate) and a sneak click
+/// in either mode (activation; sneak pickup itself is still a gap).
+#[must_use]
+pub const fn wrench_click_swallowed(
+    mode: WrenchMode,
+    sneaking: bool,
+    target_is_machine: bool,
+) -> bool {
+    !(target_is_machine && (sneaking || matches!(mode, WrenchMode::Wrench)))
+}
+
 /// The Filter Module's display menu: three rows of nine, the chest-menu shape
 /// the read view opens with.
 pub const FILTER_MENU_ROWS: u8 = 3;
@@ -619,6 +705,74 @@ mod tests {
     fn a_wrench_on_anything_else_does_nothing() {
         assert_eq!(wrench_action(false, false), WrenchAction::NoEffect);
         assert_eq!(wrench_action(true, false), WrenchAction::NoEffect);
+    }
+
+    #[test]
+    fn an_air_use_toggles_the_wrench_between_its_two_items() {
+        // `SmartWrenchItem.use` (jar): a plain air use swaps the held stack
+        // to the other mode's item, normal -> select -> normal.
+        assert_eq!(
+            wrench_toggle(SMARTWRENCH_ITEM),
+            Some((WrenchMode::Select, SMARTWRENCH_SELECT_ITEM))
+        );
+        assert_eq!(
+            wrench_toggle(SMARTWRENCH_SELECT_ITEM),
+            Some((WrenchMode::Wrench, SMARTWRENCH_ITEM))
+        );
+        assert_eq!(
+            WrenchMode::from_item(SMARTWRENCH_ITEM),
+            Some(WrenchMode::Wrench)
+        );
+        assert_eq!(
+            WrenchMode::from_item(SMARTWRENCH_SELECT_ITEM),
+            Some(WrenchMode::Select)
+        );
+        assert_eq!(SMARTWRENCH_ITEM, "rftoolsbase:smartwrench");
+        assert_eq!(SMARTWRENCH_SELECT_ITEM, "rftoolsbase:smartwrench_select");
+    }
+
+    #[test]
+    fn the_mode_names_are_the_jars_wrench_and_focus() {
+        // McJtyLib `SmartWrenchMode.getName()`; the announcement `use` tells
+        // the player is "Smart wrench is now in <name> mode." verbatim.
+        assert_eq!(WrenchMode::Wrench.name(), "wrench");
+        assert_eq!(WrenchMode::Select.name(), "focus");
+        assert_eq!(
+            WrenchMode::Select.announce(),
+            "Smart wrench is now in focus mode."
+        );
+        assert_eq!(
+            WrenchMode::Wrench.announce(),
+            "Smart wrench is now in wrench mode."
+        );
+    }
+
+    #[test]
+    fn a_block_click_is_swallowed_except_rotate_and_activation() {
+        // Only an air use toggles the mode, so a block click with a wrench in
+        // hand is swallowed — except the two clicks the block itself must
+        // still hear: a plain normal-mode click on the machine (rotate) and
+        // a sneak click on it (activation; the pickup gap falls through).
+        assert!(!wrench_click_swallowed(WrenchMode::Wrench, false, true));
+        assert!(!wrench_click_swallowed(WrenchMode::Wrench, true, true));
+        assert!(!wrench_click_swallowed(WrenchMode::Select, true, true));
+        assert!(wrench_click_swallowed(WrenchMode::Wrench, false, false));
+        assert!(wrench_click_swallowed(WrenchMode::Wrench, true, false));
+        assert!(wrench_click_swallowed(WrenchMode::Select, false, true));
+        assert!(wrench_click_swallowed(WrenchMode::Select, false, false));
+        assert!(wrench_click_swallowed(WrenchMode::Select, true, false));
+    }
+
+    #[test]
+    fn a_non_wrench_item_has_no_mode_to_toggle() {
+        assert_eq!(wrench_toggle("minecraft:stone"), None);
+        assert_eq!(wrench_toggle("rftoolsbase:filter_module"), None);
+        assert_eq!(wrench_toggle(""), None);
+        assert_eq!(
+            WrenchMode::from_item("rftoolsbase:smartwrench_select"),
+            Some(WrenchMode::Select)
+        );
+        assert_eq!(WrenchMode::from_item("minecraft:stick"), None);
     }
 
     #[test]
