@@ -455,6 +455,22 @@ pub fn toggle_filter_mode(data: &FilterData) -> Option<FilterData> {
     Some(FilterData::new(mode, data.entries.clone()))
 }
 
+/// Remove the entry at a display-slot index (upstream
+/// `GuiFilterModule.removeSelection`: the selected entry leaves the held
+/// stack's data, mode and every other entry untouched). An index past the
+/// last entry — a click on an empty display slot, a second click where an
+/// entry just was, any click on a fresh module — removes nothing and
+/// returns `None`, so the click writes nothing.
+#[must_use]
+pub fn remove_filter_entry(data: &FilterData, index: usize) -> Option<FilterData> {
+    if index >= data.entries.len() {
+        return None;
+    }
+    let mut entries = data.entries.clone();
+    entries.remove(index);
+    Some(FilterData::new(data.mode, entries))
+}
+
 /// What a Filter Module item carries: its mode and its captured entries
 /// (jar `FilterModuleData`, reduced to the id set this slice captures).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1073,6 +1089,47 @@ mod tests {
         );
         // The toggle click target is the read view's last display slot.
         assert_eq!(FILTER_MODE_SLOT, FILTER_MENU_SLOTS - 1);
+    }
+
+    #[test]
+    fn an_entry_click_removes_that_entry_and_preserves_the_mode() {
+        // Upstream GuiFilterModule.java:153-165 `removeSelection` deletes
+        // the selected entry from the held stack's data, mode intact.
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ],
+        );
+        let removed =
+            remove_filter_entry(&captured, 1).expect("the emerald display slot holds an entry");
+        assert_eq!(removed.mode, FilterMode::Whitelist);
+        assert_eq!(removed.entries, vec![("minecraft:diamond".to_owned(), 5)]);
+        assert_eq!(removed.title(), "Mode: Whitelist (1 entry)");
+        let first =
+            remove_filter_entry(&captured, 0).expect("the diamond display slot holds an entry");
+        assert_eq!(first.entries, vec![("minecraft:emerald".to_owned(), 5)]);
+        let blacklisted = FilterData::new(FilterMode::Blacklist, captured.entries.clone());
+        let kept_mode = remove_filter_entry(&blacklisted, 1).expect("a blacklisted entry removes");
+        assert_eq!(kept_mode.mode, FilterMode::Blacklist);
+        assert_eq!(kept_mode.title(), "Mode: Blacklist (1 entry)");
+    }
+
+    #[test]
+    fn an_entry_click_on_an_empty_display_slot_changes_nothing() {
+        // Clicking again where an entry just was (or anywhere on a fresh
+        // module) addresses no entry: the click writes nothing.
+        let one = FilterData::new(
+            FilterMode::Whitelist,
+            vec![("minecraft:diamond".to_owned(), 5)],
+        );
+        assert_eq!(remove_filter_entry(&one, 1), None);
+        assert_eq!(remove_filter_entry(&FilterData::default(), 0), None);
+        assert_eq!(
+            remove_filter_entry(&FilterData::default(), FILTER_MENU_SLOTS - 2),
+            None
+        );
     }
 
     #[test]

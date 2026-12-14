@@ -31,7 +31,7 @@ use runtime::{
     CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_MENU_ROWS, FILTER_MENU_SLOTS,
     FILTER_MODE_SLOT, FilterAction, FilterData, FilterEntry, FilterMode, FilterTarget,
     INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine, MachineSnapshot, WrenchMode, add_filter_entry,
-    card_store, pickup_applies, toggle_filter_mode, wrench_toggle,
+    card_store, pickup_applies, remove_filter_entry, toggle_filter_mode, wrench_toggle,
 };
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
@@ -729,8 +729,9 @@ fn filter_menus() -> &'static Mutex<BTreeMap<u128, (i32, u32)>> {
 /// The display menu for a captured filter: the mode and entry count as its
 /// title, one count-1 stack per entry. The pin's native menus move nothing
 /// on a click themselves; `menu_clicked` hears them, and a click on the
-/// mode slot (the last display slot) toggles the bound module's mode. The
-/// view is tracked before it returns so that click finds its stack.
+/// mode slot (the last display slot) toggles the bound module's mode while
+/// a click on an entry display slot removes that entry. The view is
+/// tracked before it returns so that click finds its stack.
 fn open_filter_view(
     host: &mut dyn ServerHost,
     player: u128,
@@ -759,10 +760,11 @@ fn open_filter_view(
     Some(window)
 }
 
-/// A click in a tracked filter view: only the mode slot toggles, and only
-/// the module stack the view was opened for edits (upstream
-/// `GuiFilterModule.updateSettings` writes the held stack and syncs).
-/// Every other click — entry slots, the player's own inventory, another
+/// A click in a tracked filter view edits only the module stack the view
+/// was opened for (upstream `GuiFilterModule` writes the held stack and
+/// syncs): the mode slot toggles the mode (`updateSettings`), an entry
+/// display slot removes that entry (`removeSelection`), and every other
+/// click — an empty display slot, the player's own inventory, another
 /// mod's window — leaves everything untouched.
 fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
     let Some((window, bound_slot)) = filter_menus()
@@ -782,12 +784,9 @@ fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
     let Some(menu) = host.menu(event.uuid, window) else {
         return;
     };
-    if !matches!(
-        menu.slot_backing(host, slot),
-        Some(MenuSlotBacking::Native(index)) if index == FILTER_MODE_SLOT
-    ) {
+    let Some(MenuSlotBacking::Native(index)) = menu.slot_backing(host, slot) else {
         return;
-    }
+    };
     let Some(player) = host.player(event.uuid) else {
         return;
     };
@@ -800,10 +799,23 @@ fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
     if stack.item().id(&*host) != FILTER_MODULE {
         return;
     }
-    let Some(toggled) = toggle_filter_mode(&filter_from_stack(&stack)) else {
-        return;
+    let data = filter_from_stack(&stack);
+    let (edited, line) = if index == FILTER_MODE_SLOT {
+        let Some(toggled) = toggle_filter_mode(&data) else {
+            return;
+        };
+        let line = format!("Filter mode: {}", toggled.mode.name());
+        (toggled, line)
+    } else {
+        let Some(removed_id) = data.entries.get(index).map(|(id, _)| id.clone()) else {
+            return;
+        };
+        let Some(edited) = remove_filter_entry(&data, index) else {
+            return;
+        };
+        (edited, format!("Filter entry removed: {removed_id}"))
     };
-    if !write_filter(&mut stack, &toggled) {
+    if !write_filter(&mut stack, &edited) {
         return;
     }
     if player
@@ -812,11 +824,8 @@ fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
     {
         return;
     }
-    let _ = player.tell(
-        host,
-        Text::literal(format!("Filter mode: {}", toggled.mode.name())),
-    );
-    let _ = open_filter_view(host, event.uuid, &toggled, bound_slot, MenuReplace::InPlace);
+    let _ = player.tell(host, Text::literal(line));
+    let _ = open_filter_view(host, event.uuid, &edited, bound_slot, MenuReplace::InPlace);
 }
 
 /// An item stack of `id` x `count`, or `None` when the game knows no such item.
@@ -1181,7 +1190,7 @@ fn toggle_held_wrench(host: &mut dyn ServerHost, player: PlayerRef) -> Option<Wr
         .cloned()
     {
         let patch: Compound = [(COMPONENT_WRENCH_DATA.into(), tag)].into_iter().collect();
-        if !next.apply_components(&patch).is_ok() {
+        if next.apply_components(&patch).is_err() {
             return None;
         }
     }

@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.10**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.11**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -2031,5 +2031,133 @@ second click on the removed slot changes nothing; the same click sequence
 on a fresh module changes nothing parsed; phases M, Q and R unchanged
 exact in the same run; SELFTEST inverts the removal and fails naming the
 observed entry. Re-measure `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module GUI entry-remove click (2026-12-15, 0.2.11)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/filterentryedit-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` by surface name census and stand —
+`blocked(no-neighbour-energy-read)` (neighbour names are signal/shape
+handles and the removal hook only),
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 selector names).
+Upstream: `GuiFilterModule.java` line 75 (Remove button),
+153-165 (`removeSelection` deletes the selected stack entry and
+refreshes, gated by `canRemove` at 176-178), 231-245 (`slotClicked`
+adds a clicked filled slot stack, sneak adds tags);
+`FilterModuleContainer.java` 38-48 (module stays in hand).
+Routed slots named on the pin surface (`hook:menu_clicked` plus
+`handle:MenuRef::slot_backing`, already proven by phase R):
+Native 26 is the mode toggle (unchanged); Native 0..=25 with index
+below the entry count is the entry-remove route; an empty display slot
+routes nothing. The add route (`handle:MenuRef::slot` plus Player
+backing) is surface-present but cursor semantics inside a native menu
+are unproven in-tree, so add is deferred by the remove-first scope —
+recorded as a scope deferral in the gate, not a blocked symbol.
+Deviation recorded in the gate: the brief expectation
+`Mode: Whitelist (1 entries)` contradicts this port's established
+title singular `(1 entry)` (runtime title, unit-pinned since the
+capture slice); the artifact wins and `title()` is unchanged.
+The slice was stopped by the owner pause after TDD green and resumed
+finish-only (`STOPPED.md` in the same evidence folder); the clippy
+rerun on resume also fixed one pre-existing `nonminimal_bool` lint in
+the wrench toggle (`is_ok` negation to `is_err`, behaviour identical).
+
+### Ladder (pin `7ec3f5b`; forwarded first per step)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/filterentryedit-gate/`
+(gate: `gate.log`; pause record: `STOPPED.md`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`remove_filter_entry` missing) |
+| test | forwarded | **48 passed**, 0 failed (46 baseline + 2 remove tests) |
+| clippy | forwarded (`lint` step) | exit 0, 0 warnings (after the one-line lint fix above) |
+| fmt | forwarded `--check` (diff applied by hand, re-checked) | `FMT_OK` |
+| build x2 | forwarded | **87,637 B**, SHA-256 `5d59eba0da1d4f1989a03c061e91c9abc806116127dcbd466db57aad38482c2b`, byte-identical (`CMP_IDENTICAL`), 96 entries, no packed Cargo.lock (stale local lock removed before the final builds) |
+| check + fits | forwarded, SDK base = `7ec3f5b` channel | `rftoolsbase 0.2.11 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (48 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **failed** exit 7 (no far-side nightly/MC) → pin-built calls-aware launcher, local slot step=build | `native-7ec3f5b-856a7c3fb922`, rftoolsbase 0.2.11 only, exit 0 |
+| e2e | forwarded **failed** EXIT:127 (far-side path) → scoped-local step=e2e only | A-S **PASS**, `EXIT:0` |
+| e2e SELFTEST_S | scoped-local | **FAIL** at S naming the observed entry, `EXIT:1` |
+
+### In-game transcript (quoted from `e2e-final.log`, same run as A-R)
+
+```
+== S fresh control: an entry-slot click on a fresh module stores nothing ==
+  fresh filter entry after the entry click (parsed): [{"count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  fresh view title after the entry click (parsed): 'Mode: Whitelist (0 entries)'
+  S fresh control done: entry-slot click on the fresh module stored nothing (entry and title unchanged exact)
+== S: filter GUI entry-remove click (emerald display slot removes exactly that entry) ==
+  filter entry after the removal (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:5,id:\"minecraft:diamond\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  view title after the removal (parsed): 'Mode: Whitelist (1 entry)'
+  parsed remove line: 'Filter entry removed: minecraft:emerald'
+  view slots after the removal (parsed): [{"slot":300,"item":"minecraft:diamond","count":1}]
+  filter entry after the second click (parsed): [diamond-only Whitelist entry exact, unchanged]
+  removal done: emerald entry removed exact (component, title, line and slots), second click inert exact
+== S restore: a chest recapture restores the captured entry exact for Q ==
+  filter entry after the restore (parsed): [exact phase M capture: diamond x5, emerald x5, Whitelist]
+  restore done: chest recapture restored the exact captured entry (Q sees phase M's entry)
+PASS: …
+EXIT:0
+```
+
+Vision: `rftoolsbase-filter-remove-screen.png` (copied into the evidence
+folder) was opened and read — the view titled `Mode: Whitelist (1 entry)`
+with only a diamond in the first slot and the remove line in chat,
+matching the parsed assertions in the same run.
+
+SELFTEST_S=1 (the harness exact form for this leg; `SELFTEST=1` already
+fails at R before S is reached): `FAIL: SELFTEST: the GUI entry-remove
+click removed minecraft:emerald from the held module, so the assertion
+is alive (observed …diamond-only Whitelist entry…)` + `EXIT:1`
+(`e2e-selftest-s.log`).
+
+### Coverage at this pin (0.2.11)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` GUI entry-remove click | **tested** — S same run: fresh-module empty-slot control stores nothing exact; emerald display-slot click on the captured module removes exactly that entry (parsed component diamond x5 only, mode Whitelist unchanged, title `Mode: Whitelist (1 entry)`, line `Filter entry removed: minecraft:emerald`, one-slot view exact); second click on the emptied slot inert exact; chest recapture restores the captured entry exact for Q; screenshot read and matching; SELFTEST_S EXIT:1 |
+| `filter_module` GUI entry-add click | **not ported (deferred, surface present)** — gate names `handle:MenuRef::slot` plus Player backing as the route; cursor semantics unproven, remove-first scope landed instead |
+| `filter_module` editable GUI (tags, NBT/damage/component/mod choices), non-chest inventories | **not ported** — mode toggle and entry-remove only |
+| `filter_module` (craft, capture, read view), sneak-click-a-block entry, GUI mode toggle | **tested** — M/Q/R same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.11
+
+Adds the Filter Module GUI entry-remove click at Horizon 7ec3f5b.
+Clicking an entry display slot in the filter view removes exactly that
+entry from the held module, proven in game on the captured diamond and
+emerald entries (parsed component left with diamond x5 only and the
+Whitelist mode unchanged, view title naming one entry, remove line
+exact, one-slot view), while a second click on the emptied slot and the
+same click on a fresh module store nothing, and a chest recapture
+restores the captured entry exact. Entry addition from the GUI stays
+deferred: its surface is present and named in the gate, but its cursor
+semantics are unproven at this pin. The three standing blocked rows
+were re-measured at 7ec3f5b and stand. Version 0.2.11; 48 tests green.
+
+### Next slice
+
+**Filter Module GUI entry-add click (click a filled player-inventory slot
+in the view to merge its stack)** — the deferred route named in this
+slice gate. Gate first: pin the cursor semantics of a Player-backing
+click inside this port native menu (`handle:MenuRef::slot` read at
+`menu_clicked` time, whether the native menu itself moves the stack),
+and name the exact slot range that routes add clicks versus
+`blocked(symbol)`. It fits the same machines tier as the next action on
+the existing Filter Part. The in-game assertion: capture phase M,
+remove the emerald entry as in phase S, then click the player slot
+holding a known emerald stack and parse the held module — component
+reads diamond x5 plus emerald at the clicked stack count with mode
+unchanged, title back to `Mode: Whitelist (2 entries)`; clicking an
+empty player slot and the same sequence on a fresh module change
+nothing parsed; phases M, Q, R and S unchanged exact in the same run;
+SELFTEST_S2 inverts the addition and fails naming the observed entry.
+Re-measure `blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and
 `blocked(no-open-book-handle)` at the then-pin before other work.
