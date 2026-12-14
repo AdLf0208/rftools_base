@@ -494,6 +494,33 @@ pub fn add_filter_stack(data: &FilterData, id: &str, count: u32) -> Option<Filte
     Some(merged)
 }
 
+/// Add a sneaked click's tags to a filter (upstream
+/// `GuiFilterModule.slotClicked` sneak branch: every tag of the clicked
+/// item enters the data, set semantics — a tag already present changes
+/// nothing). This port stores each tag as a `#id` entry at count 1 in
+/// the same items list (see the gate log). Nothing new to add — no
+/// tags, only duplicates, or a full filter — returns `None`.
+#[must_use]
+pub fn add_filter_tags(data: &FilterData, tags: &[String]) -> Option<FilterData> {
+    let mut merged = data.clone();
+    let mut added = false;
+    for tag in tags {
+        if tag.is_empty() {
+            continue;
+        }
+        let entry_id = format!("#{tag}");
+        if merged.entries.iter().any(|(id, _)| *id == entry_id) {
+            continue;
+        }
+        if merged.entries.len() >= FILTER_MENU_SLOTS {
+            continue;
+        }
+        merged.entries.push((entry_id, 1));
+        added = true;
+    }
+    added.then_some(merged)
+}
+
 /// What a Filter Module item carries: its mode and its captured entries
 /// (jar `FilterModuleData`, reduced to the id set this slice captures).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1193,6 +1220,70 @@ mod tests {
         );
         assert_eq!(add_filter_stack(&full, "minecraft:emerald", 1), None);
         assert!(add_filter_stack(&full, "minecraft:item0", 2).is_some());
+    }
+
+    #[test]
+    fn a_sneak_player_slot_click_adds_the_clicked_items_tags() {
+        // Upstream GuiFilterModule.java:236-240: sneaking on a filled
+        // slot adds every tag of the clicked item (set semantics);
+        // this port stores a tag as a "#id" entry at count 1.
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ],
+        );
+        let tagged = add_filter_tags(&captured, &["minecraft:trim_materials".to_owned()])
+            .expect("the clicked item's tag joins the filter");
+        assert_eq!(tagged.mode, FilterMode::Whitelist);
+        assert_eq!(
+            tagged.entries,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+                ("#minecraft:trim_materials".to_owned(), 1),
+            ]
+        );
+        assert_eq!(tagged.title(), "Mode: Whitelist (3 entries)");
+        // A second sneak click adds no duplicate tag (upstream set).
+        assert_eq!(
+            add_filter_tags(&tagged, &["minecraft:trim_materials".to_owned()]),
+            None
+        );
+        // Mixed duplicates and a new tag: only the new tag is appended.
+        let mixed = add_filter_tags(
+            &tagged,
+            &[
+                "minecraft:trim_materials".to_owned(),
+                "minecraft:planks".to_owned(),
+            ],
+        )
+        .expect("the new tag joins beside the duplicate");
+        assert_eq!(mixed.entries.len(), 4);
+        assert_eq!(mixed.entries[3], ("#minecraft:planks".to_owned(), 1));
+    }
+
+    #[test]
+    fn a_sneak_click_with_no_tags_changes_nothing() {
+        // An item in no tag (or an empty read) adds nothing, and a full
+        // filter takes no new tag entry.
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![("minecraft:diamond".to_owned(), 5)],
+        );
+        assert_eq!(add_filter_tags(&captured, &[]), None);
+        assert_eq!(add_filter_tags(&captured, &["".to_owned()]), None);
+        let full = FilterData::new(
+            FilterMode::Whitelist,
+            (0..FILTER_MENU_SLOTS)
+                .map(|index| (format!("minecraft:item{index}"), 1))
+                .collect(),
+        );
+        assert_eq!(
+            add_filter_tags(&full, &["minecraft:planks".to_owned()]),
+            None
+        );
     }
 
     #[test]

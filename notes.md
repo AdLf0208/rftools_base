@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.12**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.13**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -2278,6 +2278,131 @@ unchanged and the title count exact, the plain (non-sneak) click on
 the same slot adds the stack as in phase T, fresh-module and empty
 slot clicks inert exact, phases M/Q/R/S/T unchanged exact in the same
 run, SELFTEST_S3 inverts the tag addition and fails naming the
+observed entry. Re-measure `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module GUI sneak-click tag branch (2026-12-15, 0.2.13)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/filtertagtoggle-gate/gate.log`,
+logged before any code, with a measured correction appended after the
+first e2e round): all three standing rows re-measured at `7ec3f5b`
+and stand — `blocked(no-neighbour-energy-read)`,
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `GuiFilterModule.java:231-245` (`slotClicked`: sneaking adds
+every tag of the clicked item via `TagTools.getTags`, else adds the
+stack), `FilterModuleInventory.java:74-76` (`addTag` is a set),
+`FilterModuleData.java:14` (tags are a separate list field upstream).
+Pin surfaces: sneak state at `menu_clicked` via
+`PlayerRef::is_secondary_use_active` (already proven by phases M/Q),
+tag membership via `Tags::item_tags` plus `Tags::name` (proven
+in-tree by rftoolsstorage), component write via the existing
+round-trip. Port form stated: a tag joins the unified items list as
+a `#tag` entry at count 1 (deduped like upstream's set), title counts
+it, and it renders no display stack. The leg item was measured from
+the prepared 26.3 resources: `minecraft:redstone` is in exactly one
+item tag, `minecraft:trim_materials`, direct and transitive.
+Measured correction: holding the shift key with the screen open did
+not set the server secondary-use flag in the first e2e round (the
+plain branch appended the stack instead; kept as `e2e-round1.log`).
+The pin carries the click type in `MenuClickedEvent.mode`
+(QUICK_MOVE = 1, `lan/menu.rs`), and a real shift-click in a container
+arrives as QUICK_MOVE, so the tag branch keys on secondary-use-active
+or mode 1, driven in the harness by `click-slot shift`.
+
+### Ladder (pin `7ec3f5b`; forwarded first per step)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/filtertagtoggle-gate/`
+(gate: `gate.log`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`add_filter_tags` missing) |
+| test | forwarded | **52 passed**, 0 failed (50 baseline + 2 tag tests) |
+| clippy | forwarded (`lint` step) | exit 0, 0 warnings |
+| fmt | forwarded `--check` | `FMT_OK` |
+| build x2 | forwarded, stale lock deleted first | **89,469 B**, SHA-256 `a39c7ec4422b23f5f9c7fae9b53809cb4597dea09af058109c20e950a4289554`, byte-identical (`CMP_IDENTICAL`), 96 entries, no packed Cargo.lock |
+| check + fits | forwarded, SDK base = `7ec3f5b` channel | `rftoolsbase 0.2.13 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (52 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **failed** exit 7 (no far-side nightly/MC) → pin-built calls-aware launcher, local slot step=build | `native-7ec3f5b-79639d169bad`, rftoolsbase 0.2.13 only, exit 0 |
+| e2e round 1 | scoped-local | **FAIL** at U (key-shift did not reach the server flag; plain branch ran) — kept as `e2e-round1.log`, correction measured and gated |
+| e2e round 2 | forwarded **failed** EXIT:127 (far-side path) → scoped-local step=e2e only | A-U **PASS**, `EXIT:0` |
+| e2e SELFTEST_S3 | scoped-local | **FAIL** at U naming the observed tag entry, `EXIT:1` |
+
+### In-game transcript (quoted from `e2e-final.log`, same run as A-T)
+
+```
+== U fresh control: a sneak click on an empty player slot of a fresh module stores nothing ==
+  fresh filter entry after the sneak empty click (parsed): [{"count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  fresh view title after the sneak empty click (parsed): 'Mode: Whitelist (0 entries)'
+== U: filter GUI sneak-click adds the clicked item's tag (redstone -> #minecraft:trim_materials) ==
+  filter entry after the tag click (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:5,id:\"minecraft:diamond\"},{count:5,id:\"minecraft:emerald\"},{count:1,id:\"#minecraft:trim_materials\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  view title after the tag click (parsed): 'Mode: Whitelist (3 entries)'
+  parsed tag line: 'Filter entry added: #minecraft:trim_materials'
+  view slots after the tag click (parsed): [diamond and emerald display stacks only; the tag entry renders no stack]
+== U plain differential: a plain click on the same redstone slot adds the stack as in T ==
+  filter entry after the plain click (parsed): [tag entry then {count:4,id:"minecraft:redstone"} appended, mode Whitelist]
+  view title after the plain click (parsed): 'Mode: Whitelist (4 entries)'
+  parsed plain add line: 'Filter entry added: minecraft:redstone x4'
+  filter entry after the sneak empty click (parsed): [unchanged exact]
+  tag done: sneak click appended exactly #minecraft:trim_materials x1 (component, title, line exact), plain click appended redstone x4 as in T, sneak empty click inert exact
+PASS: …
+EXIT:0
+```
+
+Vision: `rftoolsbase-filter-tag-screen.png` (copied into the evidence
+folder) was opened and read — the view titled `Mode: Whitelist
+(3 entries)` with diamond and emerald rendered and the third entry
+slot blank (the tag entry renders no stack, as stated), the add line
+in chat, matching the parsed assertions in the same run.
+
+SELFTEST_S3=1 (harness exact form; SELFTEST fails at R, SELFTEST_S at
+S, SELFTEST_S2 at T, all before U): `FAIL: SELFTEST: the GUI sneak
+tag click added #minecraft:trim_materials to the held module, so the
+assertion is alive (observed …)` + `EXIT:1` (`e2e-selftest-s3.log`).
+
+### Coverage at this pin (0.2.13)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` GUI sneak-click tag branch | **tested** — U same run: sneak (shift) click on the filled redstone player slot appends exactly `#minecraft:trim_materials` count 1 (redstone's only item tag, measured from the prepared resources; parsed component exact with mode unchanged, title `Mode: Whitelist (3 entries)`, line exact, tag entry renders no display stack); plain click on the same slot then appends the redstone stack x4 as in T (differential exact); sneak clicks on empty player slots inert exact on the captured module and on a fresh module; screenshot read and matching; SELFTEST_S3 EXIT:1 |
+| `filter_module` GUI entry-add/remove clicks, mode toggle, capture, sneak-click-a-block entry | **tested** — T/S/R/M/Q same run, unchanged exact |
+| `filter_module` GUI (damage/component/mod choice toggles, expand-to-tags), non-chest inventories | **not ported** — entry add/remove, mode toggle and tag branch only |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.13
+
+Adds the Filter Module GUI sneak-click tag branch at Horizon 7ec3f5b.
+A shift-click on a filled player inventory slot while the filter view
+is open adds that item tags to the held module instead of its stack,
+proven in game on a redstone stack (parsed component gains exactly
+the trim_materials tag entry at count 1 with the Whitelist mode
+unchanged, view title naming three entries, add line exact), while a
+plain click on the same slot still adds the stack itself and sneak
+clicks on empty slots store nothing on either a captured or a fresh
+module. The three standing blocked rows were re-measured at 7ec3f5b
+and stand. Version 0.2.13; 52 tests green.
+
+### Next slice
+
+**Filter Module GUI damage-ignore toggle (the remaining choice
+toggles)** — upstream `GuiFilterModule.java:83-91` damage, component
+and mod image choices (`updateSettings` rebuilds the data with the
+flags). Gate first: which of the three flags the pin component write
+can carry today, which display slot routes each toggle without
+colliding with the mode slot (Native 26) or entry slots (Native
+0..=25), and the exact component/title form — or `blocked(symbol)`
+per flag. It fits the same machines tier as the next action on the
+existing Filter Part. The in-game assertion for the first flag that
+gates expressible: capture phase M, toggle damage-ignore on in the
+view, parse the held module — component carries the damage flag with
+entries and mode unchanged exact and the toggle line exact; toggle
+back restores the exact captured entry; the same click on a fresh
+module changes nothing parsed; phases M/Q/R/S/T/U unchanged exact in
+the same run; SELFTEST_S4 inverts the toggle and fails naming the
 observed entry. Re-measure `blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and
 `blocked(no-open-book-handle)` at the then-pin before other work.

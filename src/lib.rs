@@ -31,8 +31,8 @@ use runtime::{
     CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_MENU_ROWS, FILTER_MENU_SLOTS,
     FILTER_MODE_SLOT, FilterAction, FilterData, FilterEntry, FilterMode, FilterTarget,
     INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine, MachineSnapshot, WrenchMode, add_filter_entry,
-    add_filter_stack, card_store, pickup_applies, remove_filter_entry, toggle_filter_mode,
-    wrench_toggle,
+    add_filter_stack, add_filter_tags, card_store, pickup_applies, remove_filter_entry,
+    toggle_filter_mode, wrench_toggle,
 };
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
@@ -836,14 +836,45 @@ fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
             if clicked_id == FILTER_MODULE {
                 return;
             }
-            let clicked_count = clicked.1.count();
-            let Some(edited) = add_filter_stack(&data, &clicked_id, clicked_count) else {
-                return;
-            };
-            (
-                edited,
-                format!("Filter entry added: {clicked_id} x{clicked_count}"),
-            )
+            // Sneak branch (upstream slotClicked): the clicked item's
+            // tags join the filter instead of its stack. A shift-click
+            // in a container arrives as a QUICK_MOVE click (mode 1,
+            // measured in game: the shift-key flag alone does not reach
+            // the server while a screen is open), so it counts too.
+            if player.is_secondary_use_active(&*host).unwrap_or(false) || event.mode == 1 {
+                let tags_service = host.tags();
+                let Some(tag_keys) = tags_service.item_tags(clicked.1.item()) else {
+                    return;
+                };
+                let tag_names: Vec<String> = tag_keys
+                    .iter()
+                    .filter_map(|key| tags_service.name(*key))
+                    .map(|id| id.to_string())
+                    .collect();
+                let Some(edited) = add_filter_tags(&data, &tag_names) else {
+                    return;
+                };
+                let added_tags: Vec<String> = edited
+                    .entries
+                    .iter()
+                    .filter(|(id, _)| id.starts_with('#'))
+                    .filter(|(id, _)| !data.entries.iter().any(|(seen, _)| *seen == *id))
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                (
+                    edited,
+                    format!("Filter entry added: {}", added_tags.join(", ")),
+                )
+            } else {
+                let clicked_count = clicked.1.count();
+                let Some(edited) = add_filter_stack(&data, &clicked_id, clicked_count) else {
+                    return;
+                };
+                (
+                    edited,
+                    format!("Filter entry added: {clicked_id} x{clicked_count}"),
+                )
+            }
         }
         _ => return,
     };
