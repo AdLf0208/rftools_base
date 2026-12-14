@@ -350,25 +350,42 @@ impl FilterMode {
     }
 }
 
+/// What a Filter Module click lands on (jar patchouli `tools/filtermodule`):
+/// an inventory block whose contents can be captured, any other block, or
+/// air (no clicked block at all).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterTarget {
+    /// An inventory the module reads contents from (the chest phase M reads).
+    Chest,
+    /// Any other clicked block: upstream adds that block itself.
+    Block,
+    /// No block under the click: nothing can be captured or added.
+    Air,
+}
+
 /// What one click with the Filter Module does before the block's own use
 /// (jar patchouli `tools/filtermodule` + lang `.gold`): a sneak click on an
-/// inventory captures its contents; every other click falls through (a plain
-/// click opens the read view through the item's use).
+/// inventory captures its contents, a sneak click on a block adds that
+/// block, and every other click falls through (a plain click opens the
+/// read view through the item's use).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilterAction {
     /// Capture the clicked inventory's contents into the held module.
     Capture,
+    /// Add the clicked block as one entry of the held module.
+    AddBlock,
     /// The module has nothing to do with this click.
     NoEffect,
 }
 
-/// The module's decision for one block click: only a sneak click on the
-/// chest this slice reads captures; sneak-clicking any other block (upstream
-/// adds that block) is recorded as a gap, not faked.
+/// The module's decision for one click: sneak held on the chest captures,
+/// sneak held on any other block adds it, and air or a plain click (held
+/// or not) does neither.
 #[must_use]
-pub const fn filter_action(sneaking: bool, target_is_chest: bool) -> FilterAction {
-    match (sneaking, target_is_chest) {
-        (true, true) => FilterAction::Capture,
+pub const fn filter_action(sneaking: bool, target: FilterTarget) -> FilterAction {
+    match (sneaking, target) {
+        (true, FilterTarget::Chest) => FilterAction::Capture,
+        (true, FilterTarget::Block) => FilterAction::AddBlock,
         _ => FilterAction::NoEffect,
     }
 }
@@ -395,6 +412,25 @@ pub fn capture_filter(slots: &[Option<(&str, u32)>]) -> Vec<FilterEntry> {
         }
     }
     entries
+}
+
+/// Add one clicked block to a filter (jar patchouli `tools/filtermodule`):
+/// the block enters at count 1, merged like a capture — the same id already
+/// present gains one instead of a second slot — capped at
+/// [`FILTER_MENU_SLOTS`] distinct entries, with the mode and every existing
+/// entry preserved. Air and the empty id add nothing.
+#[must_use]
+pub fn add_filter_entry(data: &FilterData, block_id: &str) -> FilterData {
+    if block_id.is_empty() || block_id == "minecraft:air" {
+        return data.clone();
+    }
+    let mut merged = data.clone();
+    if let Some((_, total)) = merged.entries.iter_mut().find(|(seen, _)| seen == block_id) {
+        *total += 1;
+    } else if merged.entries.len() < FILTER_MENU_SLOTS {
+        merged.entries.push((block_id.to_owned(), 1));
+    }
+    merged
 }
 
 /// What a Filter Module item carries: its mode and its captured entries
@@ -821,10 +857,108 @@ mod tests {
     fn a_sneak_click_on_a_chest_captures_and_other_clicks_do_not() {
         // Jar patchouli `tools/filtermodule`: sneak right-click on an inventory
         // adds its contents to the filter; a plain click is the GUI open.
-        assert_eq!(filter_action(true, true), FilterAction::Capture);
-        assert_eq!(filter_action(true, false), FilterAction::NoEffect);
-        assert_eq!(filter_action(false, true), FilterAction::NoEffect);
-        assert_eq!(filter_action(false, false), FilterAction::NoEffect);
+        assert_eq!(
+            filter_action(true, FilterTarget::Chest),
+            FilterAction::Capture
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::Chest),
+            FilterAction::NoEffect
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::Block),
+            FilterAction::NoEffect
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::Air),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn a_sneak_click_on_a_block_adds_it_and_air_does_not() {
+        // Jar patchouli `tools/filtermodule` + lang `.gold`: sneak right-click
+        // on a block in the world adds that block to the filter; a sneak
+        // click on air (no block) adds nothing.
+        assert_eq!(
+            filter_action(true, FilterTarget::Block),
+            FilterAction::AddBlock
+        );
+        assert_eq!(
+            filter_action(true, FilterTarget::Air),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn adding_a_block_merges_one_entry_into_the_captured_set() {
+        // The block enters at count 1 after the captured entries, and the
+        // module's mode is preserved (an entry is not a fresh capture).
+        let captured = FilterData::new(
+            FilterMode::Blacklist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ],
+        );
+        let merged = add_filter_entry(&captured, "rftoolsbase:machine_infuser");
+        assert_eq!(merged.mode, FilterMode::Blacklist);
+        assert_eq!(
+            merged.entries,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+                ("rftoolsbase:machine_infuser".to_owned(), 1),
+            ]
+        );
+        assert_eq!(merged.title(), "Mode: Blacklist (3 entries)");
+        assert_eq!(
+            merged.capture_line(),
+            "Filter captured Mode: Blacklist: minecraft:diamond x5, minecraft:emerald x5, rftoolsbase:machine_infuser x1"
+        );
+    }
+
+    #[test]
+    fn adding_the_same_block_again_merges_its_count() {
+        // The capture merge rule applied to entries: a repeated block adds
+        // one to its existing count instead of taking a second slot.
+        let once = add_filter_entry(&FilterData::default(), "minecraft:stone");
+        assert_eq!(once.entries, vec![("minecraft:stone".to_owned(), 1)]);
+        let twice = add_filter_entry(&once, "minecraft:stone");
+        assert_eq!(twice.entries, vec![("minecraft:stone".to_owned(), 2)]);
+    }
+
+    #[test]
+    fn adding_a_block_to_a_full_filter_or_air_changes_nothing() {
+        // The display-size cap the capture already applies, and air (no
+        // clicked block) never becomes an entry.
+        let full = FilterData::new(
+            FilterMode::Whitelist,
+            (0..FILTER_MENU_SLOTS)
+                .map(|index| (format!("minecraft:item{index}"), 1))
+                .collect(),
+        );
+        assert_eq!(add_filter_entry(&full, "minecraft:stone"), full);
+        assert_eq!(
+            add_filter_entry(&full, "minecraft:item0"),
+            FilterData::new(
+                FilterMode::Whitelist,
+                (0..FILTER_MENU_SLOTS)
+                    .map(|index| {
+                        (
+                            format!("minecraft:item{index}"),
+                            if index == 0 { 2 } else { 1 },
+                        )
+                    })
+                    .collect(),
+            )
+        );
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![("minecraft:diamond".to_owned(), 5)],
+        );
+        assert_eq!(add_filter_entry(&captured, "minecraft:air"), captured);
+        assert_eq!(add_filter_entry(&captured, ""), captured);
     }
 
     #[test]

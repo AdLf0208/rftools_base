@@ -26,8 +26,9 @@ use mod_api::{
 
 use runtime::{
     CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FilterAction,
-    FilterData, FilterEntry, FilterMode, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine,
-    MachineSnapshot, WrenchMode, card_store, pickup_applies, wrench_toggle,
+    FilterData, FilterEntry, FilterMode, FilterTarget, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT,
+    Machine, MachineSnapshot, WrenchMode, add_filter_entry, card_store, pickup_applies,
+    wrench_toggle,
 };
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
@@ -342,10 +343,12 @@ impl ItemPart for FilterItem {
             .push((Text::literal(format!("Mode: {}", mode.name())), u32::MAX));
     }
 
-    /// The module's first say on a block click, before the chest's own use
+    /// The module's first say on a block click, before the block's own use
     /// (the chest would otherwise swallow the click and open): a sneak click
-    /// on a chest captures its contents into the held module and opens the
-    /// read view. Every other click falls through untouched.
+    /// on a chest captures its contents into the held module, and a sneak
+    /// click on any other block adds that block as one entry; both open the
+    /// read view with the click consumed, the block itself untouched. Every
+    /// other click falls through untouched.
     fn on_item_use_first(
         &self,
         host: &mut dyn ServerHost,
@@ -611,9 +614,13 @@ fn card_from_stack(stack: &ItemStack) -> CraftingCardData {
 const FILTER_HEADER: &str = "This filter module is used in various situations (XNet, storage, builder, crafter, ...). It can make sure the block only accepts certain items";
 const FILTER_GOLD: &str = "Sneak-right click on an inventory to configure based on contents or sneak-right click on a block to add that block to the filter";
 
-/// Sneak-click a chest with the module: read the chest's contents, store them
-/// on the held stack, tell the player the capture line and open the read
-/// view; `None` leaves the click to its normal path (the chest opens).
+/// Sneak-click a block with the module (jar patchouli `tools/filtermodule`):
+/// on the chest, read its contents and store them on the held stack; on any
+/// other block, add that block's id as one entry of the held stack's
+/// existing filter. Either way the player gets the capture line and the
+/// read view, and the click is consumed before the block's own use, so the
+/// clicked block is never opened, turned or removed by it. `None` leaves
+/// the click to its normal path (the chest opens, the machine's menu opens).
 fn filter_capture(
     host: &mut dyn ServerHost,
     player_id: u128,
@@ -625,13 +632,23 @@ fn filter_capture(
     }
     let level = player.level(&*host)?;
     let block = level.block(&*host, pos)?;
+    let block_id = block.id(&*host);
+    let target = if block_id == CHEST {
+        FilterTarget::Chest
+    } else if block_id == "minecraft:air" {
+        FilterTarget::Air
+    } else {
+        FilterTarget::Block
+    };
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
-    if runtime::filter_action(sneaking, block.id(&*host) == CHEST) != FilterAction::Capture {
-        return None;
-    }
-    let entries = chest_entries(host, level, pos);
-    let data = FilterData::new(FilterMode::Whitelist, entries);
     let (slot, mut stack) = held_filter_stack(host, player)?;
+    let data = match runtime::filter_action(sneaking, target) {
+        FilterAction::Capture => {
+            FilterData::new(FilterMode::Whitelist, chest_entries(host, level, pos))
+        }
+        FilterAction::AddBlock => add_filter_entry(&filter_from_stack(&stack), &block_id),
+        FilterAction::NoEffect => return None,
+    };
     if !write_filter(&mut stack, &data) {
         return None;
     }
@@ -978,6 +995,18 @@ fn pickup_machine(
     if !given {
         return false;
     }
+    // The slot contents already ride the returned item; clear them so
+    // removing the block cannot spill them as loose items (measured at
+    // `7ec3f5b`: a spilled slot-1 stack was picked straight back up, phase P
+    // run 1). Upstream's `playerDestroy` likewise drops only the carried
+    // item, never the contents loose.
+    let _ = host.transaction(|host, tx| -> Result<bool, ()> {
+        let mut cleared = true;
+        for slot in 0..SLOT_COUNT as u32 {
+            cleared &= entity.set_item_slot(host, tx, slot, None).unwrap_or(false);
+        }
+        Ok(cleared)
+    });
     let Some(air) = host.block_state_id("minecraft:air") else {
         return false;
     };

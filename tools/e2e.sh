@@ -74,15 +74,25 @@
 #     returns its item x1 to the inventory carrying its saved state;
 #     re-placing that item reads back the exact pre-pickup info numbers
 #
-# SELFTEST=1 flips P's assertion (it requires the sneak pickup to leave the
-# machine standing), proving the new-family leg can fail.
+#  Q  the Filter Module's sneak-click-a-block entry (jar patchouli
+#     `tools/filtermodule` + lang `.gold`): with the module held (phase M's
+#     capture: diamond x5, emerald x5), a sneak click in air adds nothing
+#     and a sneak click on the chest recaptures the same contents (no chest
+#     entry, parsed entry unchanged exact); a sneak click on the placed
+#     machine_infuser at [202,101,0] merges exactly that block id at count
+#     1 into the held module's rftoolsbase:filter component (parsed exact,
+#     entry line and read view 'Mode: Whitelist (3 entries)' exact), and
+#     the machine block's state and /rftoolsbase info numbers stay exact
+#
+# SELFTEST=1 flips Q's assertion (it requires the sneak-click entry to have
+# added nothing), proving the new-family leg can fail.
 set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFB_DEBUG:-}" ] || set -x
 
 CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
 PORT=$CLONE/ports/rftoolsbase
-PIN_BIN=$CLONE/ports/_shared/bin/horizon-11cd443
+PIN_BIN=$CLONE/ports/_shared/bin/horizon-7ec3f5b
 CTL=${CTL:-$PIN_BIN/horizon-ctl}
 GAME=${GAME:-$PORT/target/horizon-cargo/fast/horizon-client}
 RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
@@ -688,13 +698,10 @@ ctl wait 3 >/dev/null
 PICK_JSON=$(ctl block "$SX" 101 0)
 echo "  cell after the sneak pickup: $PICK_JSON"
 PICK_NAME=$(jq -r '.name // .block // empty' <<<"$PICK_JSON")
-if [ "$SELFTEST" = 1 ]; then
-    echo "(selftest: asserting the sneak pickup left the machine standing)"
-    [ "$PICK_NAME" != "minecraft:air" ] \
-        || fail "SELFTEST: the sneak pickup removed the machine at $SX,101,0 to minecraft:air, so the assertion is alive"
-fi
 [ "$PICK_NAME" = "minecraft:air" ] \
     || fail "the sneak pickup did not remove the machine (cell reads '$PICK_NAME')"
+echo "  machine entries after the pickup (diagnostic, parsed): $(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:machine_infuser")]')"
+echo "  shard count after the pickup (diagnostic): $(count_item "$SHARD_ITEM")"
 [ "$(count_item "$BLOCK")" -eq 1 ] || fail "the picked-up machine item is not x1 in the inventory ($(count_item "$BLOCK"))"
 RETURNED=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:machine_infuser")]')
 echo "  returned machine entry (parsed): $RETURNED"
@@ -947,6 +954,121 @@ ctl close >/dev/null 2>&1 || true
 ctl wait 4 >/dev/null
 echo "  capture done: mode+contents read back exact, chest unchanged, empty-hand control unchanged exact"
 
+echo "== Q: filter sneak-click-a-block entry (machine_infuser at [202,101,0]; air and chest controls inert) =="
+# The module still holds phase M's capture (diamond x5, emerald x5,
+# Whitelist); Q adds the placed machine itself as one merged entry. The
+# machine stands as phase P re-placed it (facing west, P_* numbers).
+FILTER_SLOT_Q=$(ctl inventory | jq -r '[.hotbar[] | select(.item == "rftoolsbase:filter_module")][0].slot')
+[ -n "$FILTER_SLOT_Q" ] && [ "$FILTER_SLOT_Q" != null ] \
+    || fail "the filter_module is not in the hotbar for the block entry: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((FILTER_SLOT_Q + 1)) >/dev/null
+ctl wait 3 >/dev/null
+Q_BEFORE=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry before Q (parsed): $Q_BEFORE"
+[ "$Q_BEFORE" = "$FILTER_AFTER" ] \
+    || fail "the filter entry before Q is not phase M's captured entry: $Q_BEFORE (expected $FILTER_AFTER)"
+info "$SX" 101 0
+Q_BLOCK_BEFORE=$(ctl block "$SX" 101 0)
+Q_STATE_BEFORE=$(jq -r '.state // empty' <<<"$Q_BLOCK_BEFORE")
+echo "  machine before Q: state '$Q_STATE_BEFORE' (energy=$ENERGY infusing=$INFUSING block=$BLOCK_INFUSED shard='$SHARD' target='$TARGET')"
+ctl command "execute in minecraft:the_end run tp @s $((SX - 2)).5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+echo "== Q air control: a sneak use in air adds nothing =="
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (Q air control)"
+ctl look 0 -90 >/dev/null || fail "looking at the sky failed (Q air control)"
+ctl wait 3 >/dev/null
+Q_TARGET=$(ctl state | jq -r '.target.block // "none"')
+[ "$Q_TARGET" = "none" ] || [ "$Q_TARGET" = "minecraft:air" ] \
+    || fail "the crosshair still targets '$Q_TARGET', so the Q air use would be a block click"
+ctl use-item >/dev/null || fail "the sneak air use of the filter_module failed (Q air control)"
+ctl wait 8 >/dev/null
+Q_AIR=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the sneak air use (parsed): $Q_AIR"
+[ "$Q_AIR" = "$Q_BEFORE" ] \
+    || fail "the sneak air use changed the stored filter: before $Q_BEFORE, after $Q_AIR"
+echo "== Q chest control: a sneak click on the chest captures the same contents and adds no chest entry =="
+ctl command "execute in minecraft:the_end run tp @s $((SX - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+# The held shift did not survive the teleport (measured Q run 1: sneaking
+# read false at the chest); press it again across this click, as phase M does.
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (Q chest control)"
+ctl interact "$SX" 101 "$CHEST_Z" west >/dev/null || fail "the Q chest-control sneak click failed"
+ctl wait 6 >/dev/null
+ctl key shift up >/dev/null
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the Q chest-control click opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+Q_CHEST_TITLE=$(ctl screen | screen_title)
+echo "  Q chest-control parsed title: '$Q_CHEST_TITLE'"
+[ "$Q_CHEST_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the Q chest-control title is '$Q_CHEST_TITLE', expected the captured 'Mode: Whitelist (2 entries)'"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+Q_CHEST=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the Q chest control (parsed): $Q_CHEST"
+[ "$Q_CHEST" = "$Q_BEFORE" ] \
+    || fail "the Q chest control changed the stored filter (or added a chest entry): before $Q_BEFORE, after $Q_CHEST"
+echo "== Q entry: sneak-click the placed machine_infuser; the held module gains exactly that block id count 1 =="
+ctl command "execute in minecraft:the_end run tp @s $((SX - 2)).5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (Q entry)"
+ctl interact "$SX" 101 0 up >/dev/null || fail "the Q sneak click on the machine failed"
+ctl wait 8 >/dev/null
+ctl key shift up >/dev/null
+ctl wait 3 >/dev/null
+Q_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the block entry (parsed): $Q_AFTER"
+Q_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"rftoolsbase:machine_infuser\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT_Q}]"
+echo "  filter entry expected (parsed): $Q_EXPECTED"
+if [ "$SELFTEST" = 1 ]; then
+    echo "(selftest: asserting the sneak-click entry added no machine_infuser entry)"
+    [ "$Q_AFTER" != "$Q_EXPECTED" ] \
+        || fail "SELFTEST: the sneak-click entry added rftoolsbase:machine_infuser x1 to the held module, so the assertion is alive (observed $Q_AFTER)"
+fi
+[ "$Q_AFTER" = "$Q_EXPECTED" ] \
+    || fail "the sneak-click block entry did not merge exactly rftoolsbase:machine_infuser x1 into the captured filter: got $Q_AFTER, expected $Q_EXPECTED"
+Q_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Whitelist: minecraft:diamond x5, minecraft:emerald x5, rftoolsbase:machine_infuser x1" | head -1 || true)
+echo "  parsed entry line: '$Q_LINE'"
+[ "$Q_LINE" = "Filter captured Mode: Whitelist: minecraft:diamond x5, minecraft:emerald x5, rftoolsbase:machine_infuser x1" ] \
+    || fail "the entry line is '$Q_LINE'"
+echo "== Q read-back: a plain use reopens the view with the block entry; the machine is unchanged =="
+# The entry click opened the read view; close it before the plain use (a
+# click with a screen open is refused — measured Q run 2).
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $X0.5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$X0" 100 0 up >/dev/null || fail "the plain filter use after the entry failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the plain filter use after the entry opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+Q_READ_TITLE=$(ctl screen | screen_title)
+Q_READ_FILLED=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed read-back title: '$Q_READ_TITLE' slots: $Q_READ_FILLED"
+[ "$Q_READ_TITLE" = "Mode: Whitelist (3 entries)" ] \
+    || fail "the read-back title after the entry is '$Q_READ_TITLE'"
+[ "$Q_READ_FILLED" = '[{"slot":300,"item":"minecraft:diamond","count":1},{"slot":301,"item":"minecraft:emerald","count":1},{"slot":302,"item":"rftoolsbase:machine_infuser","count":1}]' ] \
+    || fail "the read-back slots after the entry are $Q_READ_FILLED"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+Q_BLOCK_AFTER=$(ctl block "$SX" 101 0)
+Q_STATE_AFTER=$(jq -r '.state // empty' <<<"$Q_BLOCK_AFTER")
+echo "  machine state after Q: '$Q_STATE_AFTER' (before '$Q_STATE_BEFORE')"
+[ "$Q_STATE_AFTER" = "$Q_STATE_BEFORE" ] \
+    || fail "the sneak-click entry changed the machine block: '$Q_STATE_BEFORE' -> '$Q_STATE_AFTER'"
+info "$SX" 101 0
+[ "$ENERGY" = "$P_ENERGY" ] && [ "$INFUSING" = "$P_INFUSING" ] && [ "$BLOCK_INFUSED" = "$P_BLOCK" ] \
+    && [ "$SHARD" = "$P_SHARD" ] && [ "$TARGET" = "$P_TARGET" ] \
+    && [ "$SHARD_COUNT" = "$P_SHARD_COUNT" ] && [ "$TARGET_COUNT" = "$P_TARGET_COUNT" ] && [ "$TARGET_LEVEL" = "$P_TARGET_LEVEL" ] \
+    || fail "the sneak-click entry changed the machine's numbers: energy $P_ENERGY->$ENERGY infusing $P_INFUSING->$INFUSING block $P_BLOCK->$BLOCK_INFUSED shard '$P_SHARD'->'$SHARD' target '$P_TARGET'->'$TARGET'"
+echo "  entry done: rftoolsbase:machine_infuser x1 merged into the captured entries (parsed component + line + read view exact), block state and numbers unchanged exact, air and chest controls inert exact"
+
 echo "== N: crafting_card crafts x8 (pC/rp), its GUI stores machine_frame, controls store nothing =="
 give_set minecraft:paper 2 minecraft:redstone 1 minecraft:crafting_table 1
 open_table "$SX" 101 12
@@ -1171,4 +1293,4 @@ echo "  parsed mode announcement: '$WRENCH_LINE'"
     || fail "the toggle-back announcement is '$WRENCH_LINE'"
 echo "  toggle back done: smartwrench=1, smartwrench_select=0 (same slot), announcement exact"
 
-echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact); the smartwrench sneak pickup removes the placed machine to minecraft:air and returns its item x1 carrying rftoolsbase:machine_data + rftoolsbase:infused, re-placing it reads back the exact pre-pickup numbers, and a sneak click on stone picks nothing up"
+echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact); the smartwrench sneak pickup removes the placed machine to minecraft:air and returns its item x1 carrying rftoolsbase:machine_data + rftoolsbase:infused, re-placing it reads back the exact pre-pickup numbers, and a sneak click on stone picks nothing up; the filter module's sneak click on the placed machine_infuser merges exactly rftoolsbase:machine_infuser x1 into its captured diamond/emerald entries (parsed component, entry line and 3-entry read view exact) with the block state and numbers unchanged, while sneak clicks in air and on the chest leave the parsed filter entry unchanged exact"

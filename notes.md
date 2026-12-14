@@ -20,10 +20,13 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.8**, mod API `0.2`, at
-Horizon **`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`** / mixins
-**`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `0a875da` on
-2026-12-13, [`## Recut to 11cd443 + information screen / infused chain`](#recut-to-11cd443--information-screen--infused-chain-2026-12-13-023);
+**Current format:** the flat **SDK package**, version **0.2.9**, mod API `0.2`, at
+Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
+**`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
+2026-12-14 for the Filter Module block-entry slice,
+[`## Recut to 7ec3f5b + Filter Module sneak-click-a-block entry`](#recut-to-7ec3f5b--filter-module-sneak-click-a-block-entry-2026-12-14-029);
+earlier re-cut from `0a875da` on 2026-12-13,
+[`## Recut to 11cd443 + information screen / infused chain`](#recut-to-11cd443--information-screen--infused-chain-2026-12-13-023);
 earlier re-pin from `0b14f8a` on 2026-11-21,
 [`## Repin to the campaign pin`](#repin-to-the-campaign-pin-2026-11-21-0a875da));
 the `.hnmod` container is retired (2026-11-18). The migration is
@@ -1693,3 +1696,211 @@ with the same sneak-click on air (or on a chest, phase M's capture) as the
 controls, and phases M/N/L/P unchanged exact in the same run. Re-measure
 `blocked(no-neighbour-energy-read)`, `blocked(no-smartwrench-selector-block)`
 and `blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Recut to 7ec3f5b + Filter Module sneak-click-a-block entry (2026-12-14, 0.2.9)
+
+### Recut first (logged in `evidence/rftoolsbase/filterentry-gate/gate.log` and `evidence/rftoolsbase/filterentry-recut/`)
+
+Slot status first: no `rftoolsbase` lease or orphan to adopt (local queue
+5/5 running with a waiting list throughout, so every compile step forwarded
+with `BUILD_LOCAL` unset; the launcher game build and the e2e legs name the
+queue state and their fresh forwarded failures below). `[native] horizon`
+→ **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** (mixins `e59da909…`
+unchanged), version held at **0.2.8** for the recut proof; `.horizon/sdk`
+deleted before the first build. **No signature adaptation was needed**: the
+0.2.8 sources compile and test green at `7ec3f5b` unchanged (forwarded
+`cargo horizon-mod build` answered `SDK 7ec3f5b`, forwarded `cargo test`
+**40 passed**). The recut package (83,144 B, SHA-256 `f13c1f79…`) was
+proven in game on a `7ec3f5b` game: phases A–P PASS + `EXIT:0` in one run
+(`e2e-recut-red1.log`; the first recut run flaked at phase P pickup count 2,
+see harness facts). Standing blocked rows re-measured at `7ec3f5b` in the
+gate log, all unchanged with name-level census citations:
+`blocked(no-neighbour-energy-read)` (0 neighbour/neighbor names in any
+surface section), `blocked(no-open-book-handle)` (0 `open_book`/`openBook`
+names), `blocked(no-smartwrench-selector-block)` (0 `ISmartWrenchSelector`/
+`selectBlock` names and no implementing block in this port).
+
+Launcher note (campaign-wide, measured): the released launcher 0.2.109
+refuses the `7ec3f5b` SDK (`calls.json: unknown asset kind "calls"`, exit
+10; forwarded attempts exit 7, remote has no `7ec3f5b` nightly/MC install).
+The games for this slice were built with a calls-aware `horizon-launcher`
+built from the pin checkout (`pins/horizon-7ec3f5b/launcher`, slot step
+=build, exit 0, `launcher-tool-build.log`) running the same `native-build`
+the script runs, exported by the same hardlink rules
+(`launcher-native-build*.log`; `native-mods.json` horizon `7ec3f5b…`,
+rftoolsbase only, `left_out` empty, sources cmp-identical).
+
+### Gate (first, logged in `evidence/rftoolsbase/filterentry-gate/gate.log`)
+
+Upstream semantics cited from the jar (`rftoolsbase-1.21-6.0.11.jar`,
+SHA-256 `5195ba53…`): patchouli `tools/filtermodule` — "Sneak right click
+on an inventory (like a chest) to add all items/block in that inventory to
+the filter" and "Sneak right click on a block in the world to add that
+block to the filter"; lang `.gold` the same two clauses; classes
+`FilterModuleItem` (`useOn`, `getBlockState`, `addStack`),
+`FilterModuleData` (`stacks;tags;blacklist;damage;components;mod`),
+`FilterModuleInventory` (`addAll`/`addStack`/`addTag`). Capture surfaces at
+`7ec3f5b` per part, all present: sneak `is_secondary_use_active` read at
+`on_item_use_first` (phase-M precedent), held-module slot read/write
+(`selected_slot`/`inventory_slots`/`set_inventory_slot`, phases M/P),
+`rftoolsbase:filter` component read/merge/write (`filter_from_stack` +
+`write_filter`, phase M), clicked block id (`LevelRef::block`), and the
+block-unchanged guarantee (entry returns `Success` before the block's own
+use and never calls `set_block`). Verdict: **carried** as a second click
+rule on the existing Filter Part.
+
+### What landed (0.2.9)
+
+- Behaviour: a sneak click with the module held on any non-chest,
+  non-air block adds that block's id at count 1 to the held stack's
+  `rftoolsbase:filter` entries — merged capture-style (an id already
+  present gains one instead of a second slot), mode and existing entries
+  preserved, display cap 27 — tells the player the merged capture line
+  and opens the read view, with the click consumed so the block itself is
+  never opened, turned or removed. Chest capture (phase M) unchanged;
+  air and plain clicks fall through untouched.
+- Runtime: `FilterTarget` (Chest/Block/Air), `FilterAction::AddBlock`,
+  `add_filter_entry` — 4 new tests (40 → **44**). TDD red first: the new
+  tests failed to compile (exit 101, forwarded, `test-red.log`) before
+  the rules existed.
+- Recut adaptation in the pickup glue: after the returned item is given,
+  the machine's two slots are cleared before the block is set to air, so
+  removing the block cannot spill its contents loose. Measured need: the
+  first recut run read a machine item count of 2 after the pickup (a
+  spilled slot-1 stack picked straight back up); with the clear, the
+  parsed pickup reads exactly one entry carrying `rftoolsbase:machine_data`
+  and no loose shard. Upstream `playerDestroy` likewise drops only the
+  carried item. The harness also gained parsed diagnostic echoes at the
+  pickup and the CTL default moved `horizon-11cd443` → `horizon-7ec3f5b`.
+- Manifests bumped to **0.2.9** (verified unused; both manifests, README,
+  manifest description). No registry-entry edits (orchestrator/publisher).
+
+### Harness facts measured this slice (phase Q had never run)
+
+- Q run 1 (`e2e-final.log`, `EXIT:1`): the held shift did not survive the
+  teleport to the chest (sneaking read false); the chest control now
+  re-presses shift down across its click, as phase M does.
+- Q run 2 (`e2e-final2.log`, `EXIT:1`): the entry itself was exact, but
+  the read-back plain use failed because the entry click's read view was
+  still open (a click with a screen open is refused); the read-back now
+  closes the screen first.
+- Recut run 1 flaked at the phase-P pickup (count 2, no dump kept); the
+  diagnostic rerun read exactly one `machine_data` entry and shard count
+  0. The slot clear above removes the spill source either way.
+
+### Ladder (pin `7ec3f5b`; `BUILD_LOCAL` unset forwarded first per step)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/filterentry-recut/` (gate:
+`filterentry-gate/gate.log`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`FilterTarget`/`AddBlock`/`add_filter_entry` missing) |
+| test | forwarded | **44 passed**, 0 failed |
+| clippy | forwarded | exit 0, 0 warnings |
+| fmt | forwarded `--check` (diff applied by hand, re-checked) | `FMT_OK` |
+| build ×2 | forwarded | **84,705 B**, SHA-256 `9f8ddb07aa8c34a1ad677926c23f1940b09aef84b6eb8a820946f2a22626fec1`, byte-identical (`CMP_IDENTICAL`) |
+| check | forwarded, `HORIZON_SDK_BASE` = `7ec3f5b` channel | `rftoolsbase 0.2.9 (native-mod, format native-1/7ec3f5b…/e59da90…, for 26.3)`, exit 0 |
+| fits | forwarded | `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (44 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **failed** exit 7 (no far-side nightly/MC), released launcher exit 10 (`calls`) → pin-built calls-aware launcher, local slot step=build | `native-7ec3f5b-cf255c3a8558`, rftoolsbase 0.2.9 only, cmp-identical sources |
+| e2e | forwarded **failed** fresh (far-side cache path / cwd, exit 127) → scoped-local step=e2e only | A–Q **PASS**, `EXIT:0` |
+| e2e SELFTEST | scoped-local | **FAIL** at Q naming the observed entry, `EXIT:1` |
+
+Package: **84,705 B**, SHA-256
+`9f8ddb07aa8c34a1ad677926c23f1940b09aef84b6eb8a820946f2a22626fec1`, 96 entries.
+
+### In-game transcript (quoted from `e2e-final3.log`, same run as A–P)
+
+```
+== Q entry: sneak-click the placed machine_infuser; the held module gains exactly that block id count 1 ==
+  filter entry after the block entry (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:5,id:\"minecraft:diamond\"},{count:5,id:\"minecraft:emerald\"},{count:1,id:\"rftoolsbase:machine_infuser\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  parsed entry line: 'Filter captured Mode: Whitelist: minecraft:diamond x5, minecraft:emerald x5, rftoolsbase:machine_infuser x1'
+== Q read-back: a plain use reopens the view with the block entry; the machine is unchanged ==
+  parsed read-back title: 'Mode: Whitelist (3 entries)' slots: [{"slot":300,"item":"minecraft:diamond","count":1},{"slot":301,"item":"minecraft:emerald","count":1},{"slot":302,"item":"rftoolsbase:machine_infuser","count":1}]
+  machine state after Q: 'rftoolsbase:machine_infuser[facing=west]' (before 'rftoolsbase:machine_infuser[facing=west]')
+  entry done: rftoolsbase:machine_infuser x1 merged into the captured entries (parsed component + line + read view exact), block state and numbers unchanged exact, air and chest controls inert exact
+PASS: …
+EXIT:0
+```
+
+The air control parsed the held entry unchanged exact after a held-shift
+sky use; the chest control parsed title `Mode: Whitelist (2 entries)` and
+the same unchanged exact entry (no `minecraft:chest` entry).
+
+Vision: `rftoolsbase-filter-screen.png` and `rftoolsbase-card-screen.png`
+(copied into the evidence folder) were opened and read — the filter read
+view titled `Mode: Whitelist (2 entries)` with a diamond and an emerald in
+its first slots and the capture line in chat, and the Crafting GUI showing
+the machine_frame grid with the frame in the result slot and the card x8
+held — both matching the parsed assertions in the same run. Phase Q is
+parsed-inventory/state proof; no screenshot is taken for it.
+
+SELFTEST=1: `FAIL: SELFTEST: the sneak-click entry added
+rftoolsbase:machine_infuser x1 to the held module, so the assertion is
+alive (observed …)` + `EXIT:1` (`e2e-selftest.log`). (SELFTEST moved from
+P to Q this slice; P keeps its stone control and exact re-place numbers,
+M/N/O/L their legs, all in the same run.)
+
+### Coverage at this pin (0.2.9)
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` block + BE + menu/tooltip | **tested** — A–G same run |
+| `machine_frame` recipe | **tested** — H |
+| `infused_diamond` / `infused_enderpearl` | **tested** — I/J |
+| `information_screen` block/item | **tested (placement)** — K |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, unchanged |
+| `smartwrench` (normal mode: craft, tooltip, rotate) | **tested** — L same run |
+| `smartwrench` air mode toggle | **tested** — O same run |
+| `smartwrench` sneak pickup | **tested** — P same run (slot-clear adaptation; parsed payload exact) |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, unchanged |
+| `filter_module` (craft, sneak-capture from a chest, Mode/contents read view) | **tested** — M same run (screenshot read and matching) |
+| `filter_module` sneak-click-a-block entry | **tested** — Q same run: held-shift air use inert exact; chest sneak-click recaptures identically (title + entry exact, no chest entry); sneak-click on the placed `machine_infuser` at [202, 101, 0] merges exactly `rftoolsbase:machine_infuser` count 1 into the captured diamond x5/emerald x5 (parsed component, entry line and 3-entry read view exact), block state `facing=west` and every `/rftoolsbase info` number unchanged exact; SELFTEST EXIT:1 |
+| `filter_module` editable GUI (mode toggle, tags, NBT/damage), non-chest inventories | **not ported** — read view only; capture always writes Whitelist |
+| `crafting_card` (craft ×8, GUI store, component read-back) | **tested** — N same run (screenshot read and matching) |
+| `crafting_card` invalid-grid storage, JEI transfer, prefill | **not ported** |
+| `tablet`, `tablet_filled` | **not ported** — no `ITabletSupport` consumer in this port |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, unchanged |
+| shard ores/worldgen, `security_manager`, Patchouli guide | **not ported** (worldgen-last) |
+
+Parent-pin note for `rftoolspower`: this recut (0.2.9 at `7ec3f5b`) is the
+parent half of its power-level two-package slice. The parent package
+itself (`rftoolspower` 0.1.24, 242,569 B, SHA-256
+`6351995799d8fc315934326c72ada253a3411019bb3a104681598f90f8b68226`) still
+names `11cd443` until its own recut; a shared two-package game needs both
+packages at `7ec3f5b`.
+
+### Changelog 0.2.9
+
+Re-cut at Horizon `7ec3f5b` (the 0.2.8 sources needed no signature
+adaptation; 40 tests green unchanged) and adds the Filter Module
+sneak-click-a-block entry: a sneak right-click with the module held on
+any non-chest block adds that block as one entry of its filter (merged
+count, mode preserved), proven in game on the placed Machine Infuser at
+[202, 101, 0] (parsed component exact: captured diamond x5 and emerald x5
+plus `rftoolsbase:machine_infuser` x1; entry line and 3-entry read view
+exact; block state and machine numbers unchanged) with held-shift air
+and chest controls leaving the parsed filter entry unchanged exact. The
+wrench pickup now clears the machine's slots before removing the block
+so contents cannot spill loose at this pin. The three standing blocked
+rows were re-measured at `7ec3f5b` and stand. Version 0.2.9; 44 tests green.
+
+### Next slice
+
+**The Filter Module's editable GUI (mode toggle first)** — the remaining
+`not ported` filter row above (editable GUI: mode toggle, tags, NBT/damage).
+Gate first: upstream `GuiFilterModule`/`FilterModuleContainer` against the
+`7ec3f5b` menu-click surfaces this port's read view already opens with
+(`MenusServerHost::open_menu` rows reach the mod; name the exact click
+handle or record `blocked(symbol)`). It fits the same `machines` tier as a
+third action on the existing Filter Part/component. The in-game assertion
+that would prove the toggle: capture a known chest in phase M, open the
+filter GUI, toggle Whitelist to Blacklist, and parse `ctl inventory` —
+the held module's `rftoolsbase:filter` component reads mode Blacklist with
+the same entries exact and the read-view title reads `Mode: Blacklist
+(2 entries)` — with the same click sequence on a fresh module (no entries)
+changing nothing parsed, and phases M/Q unchanged exact in the same run.
+Re-measure `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
