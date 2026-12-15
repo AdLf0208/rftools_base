@@ -148,6 +148,18 @@
 #
 # SELFTEST_S5=1 flips W's toggle-on assertion (it requires the
 # components click to have flipped nothing), proving the leg can fail.
+#
+#  X  the Filter Module GUI mod toggle (upstream mod image choice,
+#     `updateSettings`, beside the components slot): a click on the
+#     fourth-to-last display slot flips the mod must-match flag
+#     (parsed component gains mod:1b with entries, mode, damage,
+#     components and title unchanged, toggle line exact); the flag
+#     survives damage and components round-trips and one entry add
+#     exact; toggling back restores the exact prior entry; on a
+#     fresh module the click writes nothing.
+#
+# SELFTEST_S6=1 flips X's toggle-on assertion (it requires the mod
+# click to have flipped nothing), proving the leg can fail.
 set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFB_DEBUG:-}" ] || set -x
@@ -165,6 +177,7 @@ SELFTEST_S2=${SELFTEST_S2:-0}
 SELFTEST_S3=${SELFTEST_S3:-0}
 SELFTEST_S4=${SELFTEST_S4:-0}
 SELFTEST_S5=${SELFTEST_S5:-0}
+SELFTEST_S6=${SELFTEST_S6:-0}
 KEEP=${KEEP:-0}
 WORLD=RFToolsBaseE2E
 X0=200
@@ -957,6 +970,22 @@ echo "  fresh view title after the components click (parsed): '$W_FRESH_TITLE'"
 [ "$W_FRESH_TITLE" = "Mode: Whitelist (0 entries)" ] \
     || fail "the fresh view title after the components click is '$W_FRESH_TITLE'"
 echo "  W fresh control done: components-slot click on the fresh module stored nothing (entry and title unchanged exact)"
+echo "== X fresh control: the mod-slot click on a fresh module stores nothing =="
+X_FRESH_SLOT=$(ctl screen | jq -r '[.slots[] | select(.slot == 323)] | first | .slot // -1')
+echo "  parsed mod display slot: $X_FRESH_SLOT"
+[ "$X_FRESH_SLOT" = "323" ] \
+    || fail "the mod slot 323 is not in the fresh view's screen slots: $(ctl screen | jq -c '[.slots[]? | select(.slot >= 300) | {slot, item}]')"
+ctl click-slot 323 >/dev/null || fail "the fresh mod-slot click failed"
+ctl wait 6 >/dev/null
+X_FRESH_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  fresh filter entry after the mod click (parsed): $X_FRESH_AFTER"
+[ "$X_FRESH_AFTER" = "$R_FRESH_BEFORE" ] \
+    || fail "the mod-slot click on a fresh module changed its entry: before $R_FRESH_BEFORE, after $X_FRESH_AFTER"
+X_FRESH_TITLE=$(ctl screen | jq -r 'if (.title | type) == "string" then .title else [.title[]?.text] | join("") end')
+echo "  fresh view title after the mod click (parsed): '$X_FRESH_TITLE'"
+[ "$X_FRESH_TITLE" = "Mode: Whitelist (0 entries)" ] \
+    || fail "the fresh view title after the mod click is '$X_FRESH_TITLE'"
+echo "  X fresh control done: mod-slot click on the fresh module stored nothing (entry and title unchanged exact)"
 ctl close >/dev/null 2>&1 || true
 ctl wait 4 >/dev/null
 echo "  fresh control done: mode-slot click on the fresh module stored nothing (entry and title unchanged exact)"
@@ -1489,6 +1518,86 @@ echo "  parsed components-off line: '$W_LINE_OFF'"
 [ "$W_LINE_OFF" = "Filter component mode: ignore" ] \
     || fail "the components-off line is '$W_LINE_OFF'"
 echo "  components done: components slot flipped on (component components:1b exact, entries/mode/damage/title unchanged, line exact), preserved through damage and remove, and back off exact"
+echo "== X: filter GUI mod toggle (mod slot on; damage, components and one add preserve it) =="
+ctl click-slot 323 >/dev/null || fail "the mod toggle-on click failed"
+ctl wait 8 >/dev/null
+X_ON_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after mod on (parsed): $X_ON_AFTER"
+X_ON_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+echo "  filter entry expected after mod on (parsed): $X_ON_EXPECTED"
+if [ "$SELFTEST_S6" = 1 ]; then
+    echo "(selftest_s6: asserting the mod click flipped nothing)"
+    [ "$X_ON_AFTER" != "$X_ON_EXPECTED" ] \
+        || fail "SELFTEST: the GUI mod toggle flipped the held module to mod-match, so the assertion is alive (observed $X_ON_AFTER)"
+fi
+[ "$X_ON_AFTER" = "$X_ON_EXPECTED" ] \
+    || fail "the mod toggle-on did not write exactly mod:1b with entries/mode/flags unchanged: got $X_ON_AFTER, expected $X_ON_EXPECTED"
+X_TITLE_ON=$(ctl screen | screen_title)
+echo "  view title after mod on (parsed): '$X_TITLE_ON'"
+[ "$X_TITLE_ON" = "Mode: Whitelist (3 entries)" ] \
+    || fail "the view title after mod on is '$X_TITLE_ON', expected unchanged 'Mode: Whitelist (3 entries)'"
+X_LINE_ON=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter mod mode: match" | head -1 || true)
+echo "  parsed mod-on line: '$X_LINE_ON'"
+[ "$X_LINE_ON" = "Filter mod mode: match" ] \
+    || fail "the mod-on line is '$X_LINE_ON'"
+X_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-mod-screen.png"
+ctl screenshot "$X_SHOT" >/dev/null 2>&1 || echo "  (mod screenshot refused: $X_SHOT)"
+echo "  mod screenshot: $X_SHOT"
+echo "== X preservation: damage and components round-trips keep mod exact =="
+ctl click-slot 325 >/dev/null || fail "the preservation damage-on click failed"
+ctl wait 8 >/dev/null
+X_DMG=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry with damage+mod (parsed): $X_DMG"
+X_DMG_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{damage:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+[ "$X_DMG" = "$X_DMG_EXPECTED" ] \
+    || fail "damage-on beside mod did not carry both flags exact: got $X_DMG, expected $X_DMG_EXPECTED"
+ctl click-slot 325 >/dev/null || fail "the preservation damage-back click failed"
+ctl wait 8 >/dev/null
+X_MOD_ONLY1=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+[ "$X_MOD_ONLY1" = "$X_ON_AFTER" ] \
+    || fail "damage-back did not restore the mod-only entry exact: got $X_MOD_ONLY1, expected $X_ON_AFTER"
+ctl click-slot 324 >/dev/null || fail "the preservation components-on click failed"
+ctl wait 8 >/dev/null
+X_COMP=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry with components+mod (parsed): $X_COMP"
+X_COMP_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{components:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+[ "$X_COMP" = "$X_COMP_EXPECTED" ] \
+    || fail "components-on beside mod did not carry both flags exact: got $X_COMP, expected $X_COMP_EXPECTED"
+ctl click-slot 324 >/dev/null || fail "the preservation components-back click failed"
+ctl wait 8 >/dev/null
+X_MOD_ONLY2=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+[ "$X_MOD_ONLY2" = "$X_ON_AFTER" ] \
+    || fail "components-back did not restore the mod-only entry exact: got $X_MOD_ONLY2, expected $X_ON_AFTER"
+echo "  flag preservation done: mod survives damage and components round-trips exact"
+echo "== X preservation: one entry add keeps mod exact =="
+X_EM_SLOT=$(ctl screen | jq -r '[.slots[] | select(.slot < 300 and .item == "minecraft:emerald")] | first | .slot // -1')
+echo "  parsed emerald player screen slot: $X_EM_SLOT"
+[ "$X_EM_SLOT" != "-1" ] \
+    || fail "no emerald player screen slot in the open view: $(ctl screen | jq -c '[.slots[]? | select(.slot < 300) | {slot, item}]')"
+ctl click-slot "$X_EM_SLOT" >/dev/null || fail "the preservation emerald-add click failed"
+ctl wait 8 >/dev/null
+X_ADDED=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the add (parsed): $X_ADDED"
+X_ADDED_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"},{count:5,id:\\\"minecraft:emerald\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+[ "$X_ADDED" = "$X_ADDED_EXPECTED" ] \
+    || fail "the add did not keep mod:1b with emerald appended exact: got $X_ADDED, expected $X_ADDED_EXPECTED"
+X_TITLE_ADDED=$(ctl screen | screen_title)
+echo "  view title after the add (parsed): '$X_TITLE_ADDED'"
+[ "$X_TITLE_ADDED" = "Mode: Whitelist (4 entries)" ] \
+    || fail "the view title after the add is '$X_TITLE_ADDED', expected 'Mode: Whitelist (4 entries)'"
+echo "  add preservation done: mod flag survives the entry add exact"
+ctl click-slot 323 >/dev/null || fail "the mod toggle-back click failed"
+ctl wait 8 >/dev/null
+X_OFF_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after mod back (parsed): $X_OFF_AFTER"
+X_OFF_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"},{count:5,id:\\\"minecraft:emerald\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+[ "$X_OFF_AFTER" = "$X_OFF_EXPECTED" ] \
+    || fail "the mod toggle-back did not drop exactly the flag: got $X_OFF_AFTER, expected $X_OFF_EXPECTED"
+X_LINE_OFF=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter mod mode: ignore" | head -1 || true)
+echo "  parsed mod-off line: '$X_LINE_OFF'"
+[ "$X_LINE_OFF" = "Filter mod mode: ignore" ] \
+    || fail "the mod-off line is '$X_LINE_OFF'"
+echo "  mod done: mod slot flipped on (component mod:1b exact, entries/mode/damage/components/title unchanged, line exact), preserved through damage, components and add, and back off exact"
 ctl close >/dev/null 2>&1 || true
 ctl wait 4 >/dev/null
 echo "  removal done: emerald entry removed exact (component, title, line and slots), second click inert exact"
@@ -1852,4 +1961,4 @@ echo "  parsed mode announcement: '$WRENCH_LINE'"
     || fail "the toggle-back announcement is '$WRENCH_LINE'"
 echo "  toggle back done: smartwrench=1, smartwrench_select=0 (same slot), announcement exact"
 
-echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact); the smartwrench sneak pickup removes the placed machine to minecraft:air and returns its item x1 carrying rftoolsbase:machine_data + rftoolsbase:infused, re-placing it reads back the exact pre-pickup numbers, and a sneak click on stone picks nothing up; the filter module's sneak click on the placed machine_infuser merges exactly rftoolsbase:machine_infuser x1 into its captured diamond/emerald entries (parsed component, entry line and 3-entry read view exact) with the block state and numbers unchanged, while sneak clicks in air and on the chest leave the parsed filter entry unchanged exact; the filter GUI mode toggle flips the captured module Whitelist->Blacklist (parsed component, title 'Mode: Blacklist (2 entries)' and toggle line exact) and back to the exact captured entry, and the same click on a fresh module stores nothing; the filter GUI entry-remove click on the emerald display slot removes exactly that entry (parsed component diamond x5 only with mode Whitelist unchanged, title 'Mode: Whitelist (1 entry)', remove line and one-slot view exact), a second click on the emptied slot changes nothing, the same click on a fresh module's empty display slot stores nothing, and a chest recapture restores the captured entry exact; the filter GUI entry-add click on a filled emerald player slot merges exactly that stack back (parsed component diamond x5 plus emerald x5 Whitelist exact, title 'Mode: Whitelist (2 entries)', add line exact), while empty player-slot clicks on the captured and on a fresh module store nothing; the filter GUI sneak-click tag branch appends exactly the clicked redstone stack tag as a hash-prefixed entry (parsed component with the trim_materials tag entry at count 1 and mode unchanged, title 'Mode: Whitelist (3 entries)', tag line exact), a plain click on the same slot then appends the redstone stack itself as in the add leg, and sneak clicks on empty slots store nothing on the captured or a fresh module; the filter GUI damage toggle flips the damage must-match flag on the captured entries (parsed component gains damage:1b with entries, mode and title unchanged, toggle line exact) and back to the exact pre-toggle entry, and the same click on a fresh module stores nothing; the filter GUI components toggle flips the components must-match flag (parsed component gains components:1b with entries, mode, damage flag and title unchanged, toggle line exact), survives a damage toggle round-trip and an entry remove exact, toggles back exact, and the same click on a fresh module stores nothing"
+echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact); the smartwrench sneak pickup removes the placed machine to minecraft:air and returns its item x1 carrying rftoolsbase:machine_data + rftoolsbase:infused, re-placing it reads back the exact pre-pickup numbers, and a sneak click on stone picks nothing up; the filter module's sneak click on the placed machine_infuser merges exactly rftoolsbase:machine_infuser x1 into its captured diamond/emerald entries (parsed component, entry line and 3-entry read view exact) with the block state and numbers unchanged, while sneak clicks in air and on the chest leave the parsed filter entry unchanged exact; the filter GUI mode toggle flips the captured module Whitelist->Blacklist (parsed component, title 'Mode: Blacklist (2 entries)' and toggle line exact) and back to the exact captured entry, and the same click on a fresh module stores nothing; the filter GUI entry-remove click on the emerald display slot removes exactly that entry (parsed component diamond x5 only with mode Whitelist unchanged, title 'Mode: Whitelist (1 entry)', remove line and one-slot view exact), a second click on the emptied slot changes nothing, the same click on a fresh module's empty display slot stores nothing, and a chest recapture restores the captured entry exact; the filter GUI entry-add click on a filled emerald player slot merges exactly that stack back (parsed component diamond x5 plus emerald x5 Whitelist exact, title 'Mode: Whitelist (2 entries)', add line exact), while empty player-slot clicks on the captured and on a fresh module store nothing; the filter GUI sneak-click tag branch appends exactly the clicked redstone stack tag as a hash-prefixed entry (parsed component with the trim_materials tag entry at count 1 and mode unchanged, title 'Mode: Whitelist (3 entries)', tag line exact), a plain click on the same slot then appends the redstone stack itself as in the add leg, and sneak clicks on empty slots store nothing on the captured or a fresh module; the filter GUI damage toggle flips the damage must-match flag on the captured entries (parsed component gains damage:1b with entries, mode and title unchanged, toggle line exact) and back to the exact pre-toggle entry, and the same click on a fresh module stores nothing; the filter GUI components toggle flips the components must-match flag (parsed component gains components:1b with entries, mode, damage flag and title unchanged, toggle line exact), survives a damage toggle round-trip and an entry remove exact, toggles back exact, and the same click on a fresh module stores nothing; the filter GUI mod toggle flips the mod must-match flag (parsed component gains mod:1b with entries, mode, damage, components and title unchanged, toggle line exact), survives damage and components round-trips and one entry add exact, toggles back exact, and the same click on a fresh module stores nothing"

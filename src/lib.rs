@@ -29,11 +29,11 @@ use mod_api::{
 
 use runtime::{
     CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_COMPONENTS_SLOT, FILTER_DAMAGE_SLOT,
-    FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FILTER_MODE_SLOT, FilterAction, FilterData, FilterEntry,
-    FilterMode, FilterTarget, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine, MachineSnapshot,
-    WrenchMode, add_filter_entry, add_filter_stack, add_filter_tags, card_store, pickup_applies,
-    remove_filter_entry, toggle_components_match, toggle_damage_ignore, toggle_filter_mode,
-    wrench_toggle,
+    FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FILTER_MOD_SLOT, FILTER_MODE_SLOT, FilterAction,
+    FilterData, FilterEntry, FilterMode, FilterTarget, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT,
+    Machine, MachineSnapshot, WrenchMode, add_filter_entry, add_filter_stack, add_filter_tags,
+    card_store, pickup_applies, remove_filter_entry, toggle_components_match, toggle_damage_ignore,
+    toggle_filter_mode, toggle_mod_match, wrench_toggle,
 };
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
@@ -838,6 +838,17 @@ fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
             };
             (toggled, line.to_owned())
         }
+        MenuSlotBacking::Native(index) if index == FILTER_MOD_SLOT => {
+            let Some(toggled) = toggle_mod_match(&data) else {
+                return;
+            };
+            let line = if toggled.mod_match {
+                "Filter mod mode: match"
+            } else {
+                "Filter mod mode: ignore"
+            };
+            (toggled, line.to_owned())
+        }
         MenuSlotBacking::Native(index) => {
             let Some(removed_id) = data.entries.get(index).map(|(id, _)| id.clone()) else {
                 return;
@@ -965,6 +976,9 @@ fn write_filter(stack: &mut ItemStack, data: &FilterData) -> bool {
     if data.components {
         fields.push(("components".into(), Tag::Byte(1)));
     }
+    if data.mod_match {
+        fields.push(("mod".into(), Tag::Byte(1)));
+    }
     let value: Compound = fields.into_iter().collect();
     let patch: Compound = [(COMPONENT_FILTER.into(), Tag::Compound(value))]
         .into_iter()
@@ -1007,6 +1021,7 @@ fn filter_from_stack(stack: &ItemStack) -> FilterData {
     let mut data = FilterData::new(mode, entries);
     data.damage = flag("damage");
     data.components = flag("components");
+    data.mod_match = flag("mod");
     data
 }
 

@@ -334,6 +334,13 @@ pub const FILTER_DAMAGE_SLOT: usize = FILTER_MENU_SLOTS - 2;
 /// and its remove click is shadowed by the toggle, the same cap class
 /// as the damage slot at 26 entries.
 pub const FILTER_COMPONENTS_SLOT: usize = FILTER_MENU_SLOTS - 3;
+/// The display slot whose click toggles the mod flag in the read view:
+/// the fourth-to-last slot, beside components (upstream's mod image
+/// choice has no labelled-button equivalent in a native menu; see the
+/// gate log). A filter with 24+ entries renders an entry there and
+/// its remove click is shadowed by the toggle, the same cap class as
+/// the components slot at 25 entries.
+pub const FILTER_MOD_SLOT: usize = FILTER_MENU_SLOTS - 4;
 
 /// How a captured filter set is read by the machines that consume it (jar
 /// patchouli `tools/filtermodule`: whitelist or blacklist, optionally with
@@ -500,6 +507,21 @@ pub fn toggle_components_match(data: &FilterData) -> Option<FilterData> {
     Some(toggled)
 }
 
+/// Flip the mod flag (upstream `GuiFilterModule.updateSettings` with
+/// the mod choice: `true` makes only the mod must-match, `false` does
+/// not match on mod; entries, mode and the other flags untouched). An
+/// empty filter has no entries to match on, so it toggles to `None`
+/// and writes nothing, like the other toggles.
+#[must_use]
+pub fn toggle_mod_match(data: &FilterData) -> Option<FilterData> {
+    if data.entries.is_empty() {
+        return None;
+    }
+    let mut toggled = data.clone();
+    toggled.mod_match = !toggled.mod_match;
+    Some(toggled)
+}
+
 /// Remove the entry at a display-slot index (upstream
 /// `GuiFilterModule.removeSelection`: the selected entry leaves the held
 /// stack's data, mode and every other entry untouched). An index past the
@@ -580,6 +602,9 @@ pub struct FilterData {
     /// Components must match (`true`) or are ignored (`false`, the
     /// default; upstream `FilterModuleData.components`).
     pub components: bool,
+    /// Only the mod must match (`true`) or the mod is not matched on
+    /// (`false`, the default; upstream `FilterModuleData.mod`).
+    pub mod_match: bool,
 }
 
 impl FilterData {
@@ -591,6 +616,7 @@ impl FilterData {
             entries,
             damage: false,
             components: false,
+            mod_match: false,
         }
     }
 
@@ -1464,6 +1490,75 @@ mod tests {
         let tagged =
             add_filter_tags(&on, &["minecraft:trim_materials".to_owned()]).expect("tag adds");
         assert!(tagged.components);
+    }
+
+    #[test]
+    fn the_mod_toggle_flips_and_back_preserving_everything() {
+        // Upstream GuiFilterModule.java:91-94 modMode choice,
+        // :261-271 updateSettings keeps stacks/tags/mode/damage/
+        // components; mod=true is the only-mod-must-match choice.
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ],
+        );
+        assert!(!captured.mod_match);
+        let on = toggle_mod_match(&captured).expect("a captured filter toggles mod");
+        assert!(on.mod_match);
+        assert!(!on.damage && !on.components);
+        assert_eq!(on.mode, captured.mode);
+        assert_eq!(on.entries, captured.entries);
+        assert_eq!(on.title(), captured.title());
+        let back = toggle_mod_match(&on).expect("the mod toggle flips back");
+        assert_eq!(back, captured);
+        // The mod click target sits beside components, damage, mode.
+        assert_eq!(FILTER_MOD_SLOT, FILTER_MENU_SLOTS - 4);
+        assert_eq!(FILTER_MOD_SLOT + 1, FILTER_COMPONENTS_SLOT);
+        assert_eq!(FILTER_MOD_SLOT + 2, FILTER_DAMAGE_SLOT);
+        assert_eq!(FILTER_MOD_SLOT + 3, FILTER_MODE_SLOT);
+    }
+
+    #[test]
+    fn the_mod_toggle_on_an_empty_filter_changes_nothing() {
+        assert_eq!(toggle_mod_match(&FilterData::default()), None);
+        assert_eq!(
+            toggle_mod_match(&FilterData::new(FilterMode::Blacklist, Vec::new())),
+            None
+        );
+    }
+
+    #[test]
+    fn the_mod_flag_survives_the_other_filter_edits() {
+        // Damage and components round-trips, mode toggle, entry
+        // remove, stack add and tag add all preserve the mod flag,
+        // and the mod toggle preserves flags already on.
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+            ],
+        );
+        let on = toggle_mod_match(&captured).expect("mod on");
+        let damaged = toggle_damage_ignore(&on).expect("damage toggles beside mod");
+        assert!(damaged.mod_match && damaged.damage);
+        let undamaged = toggle_damage_ignore(&damaged).expect("damage back off");
+        assert!(undamaged.mod_match && !undamaged.damage);
+        let compounded = toggle_components_match(&on).expect("components toggle beside mod");
+        assert!(compounded.mod_match && compounded.components);
+        let uncompounded = toggle_components_match(&compounded).expect("components back off");
+        assert!(uncompounded.mod_match && !uncompounded.components);
+        let flipped = toggle_filter_mode(&on).expect("mode toggles");
+        assert!(flipped.mod_match);
+        let removed = remove_filter_entry(&on, 1).expect("entry removes");
+        assert!(removed.mod_match);
+        let added = add_filter_stack(&on, "minecraft:redstone", 4).expect("stack adds");
+        assert!(added.mod_match);
+        let tagged =
+            add_filter_tags(&on, &["minecraft:trim_materials".to_owned()]).expect("tag adds");
+        assert!(tagged.mod_match);
     }
 
     #[test]
