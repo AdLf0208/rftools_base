@@ -1,11 +1,11 @@
-# Package receipt — rftoolsbase 0.2.18
+# Package receipt — rftoolsbase 0.2.19
 
 | field | value |
 |---|---|
-| version | `0.2.18` |
+| version | `0.2.19` |
 | file | `rftoolsbase.hmod` |
-| bytes | 92,867 |
-| sha256 | `5d61ee20fe5d568c4e22006f8d003df5743fc8f1de66205c71f873467cd1e5ce` |
+| bytes | 93,139 |
+| sha256 | `a59855299e6ccde0db6e0d13e6af2afaddc9aaa44a3f26f4f899434017cf014e` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` |

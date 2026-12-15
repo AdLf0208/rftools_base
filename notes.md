@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.18**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.19**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -2990,6 +2990,118 @@ contents Whitelist, title count exact, capture line exact, shulker
 contents unchanged; plain click reopens the read view exact; phases
 M/Q/R/S/T/U/V/W/X/Y/Z unchanged exact in the same run (offscreen
 screenshot read-opened); SELFTEST_S9 inverts the capture and fails
+naming the observed entry. Re-measure
+`blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module capture from a shulker box (2026-12-15, 0.2.19)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/shulkercapture-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`,
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `FilterModuleItem.java:62-82` captures any inventory block
+entity (`InventoryTools.isInventory`), shulker boxes included;
+patchouli `tools/filtermodule` states the same inventory rule.
+Scope decided at the gate from evidence: the family is 17 blockstates
+in the prepared 26.3 resources (`minecraft:shulker_box` plus the
+sixteen colours), all sharing the one shulker block-entity type and
+its saved `Items` shape, so routing lands family-wide by suffix rule
+(plain id exact, coloured ids by `_shulker_box` suffix, unit-pinned
+edges incl. `shulker_shell` staying Block) and the in-game leg
+measures the shared read on `minecraft:red_shulker_box`. Routing
+table now: chest, barrel and the shulker family capture; air
+nothing; every other block (incl. hopper/dispenser/modded
+inventories) still adds itself, gated rows only.
+
+### Ladder (pin `7ec3f5b`; forwarded first per step, e2e offscreen)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/shulkercapture-gate/`
+(gate: `gate.log`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`FilterTarget::Shulker` missing) |
+| test | forwarded | **65 passed**, 0 failed (64 baseline + 1 shulker-family routing test) |
+| clippy | forwarded (`lint` step) | exit 0, 0 warnings |
+| fmt | forwarded `--check` (diffs applied by hand, re-checked) | `FMT_OK` |
+| build x2 | forwarded, stale lock deleted first | **93,139 B**, SHA-256 `a59855299e6ccde0db6e0d13e6af2afaddc9aaa44a3f26f4f899434017cf014e`, byte-identical (`CMP_IDENTICAL`), 96 entries, no packed Cargo.lock |
+| check + fits | forwarded, SDK base = `7ec3f5b` channel | `rftoolsbase 0.2.19 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (65 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **failed** exit 7 (no far-side nightly/MC) → **released launcher 0.2.110 local** (repinned primary; pin-built override NOT needed) | `native-7ec3f5b-3f8a2e6b1e0b`, rftoolsbase 0.2.19 only, exit 0 |
+| e2e round 1 (offscreen) | scoped-local, released-launcher game | **FAIL** at AA sneak interact (aim race on the shulker west face; reply discarded) — kept as `e2e-round1.log` |
+| e2e round 2 (offscreen) | forwarded **failed** EXIT:127 (far-side path) → scoped-local step=e2e only | A-AA **PASS**, `EXIT:0` (west interact ok:true, reply quoted in log) |
+| e2e SELFTEST_S9 | scoped-local, released-launcher game | **FAIL** at AA naming the observed captured entry, `EXIT:1` |
+
+### In-game transcript (quoted from `e2e-final.log`, same run as A-Z)
+
+```
+== AA: sneak-click a filled red shulker box captures its merged contents ==
+  shulker contents before capture (parsed): [{"slot":300,"item":"minecraft:coal","count":6},{"slot":301,"item":"minecraft:lapis_lazuli","count":4}]
+  shulker sneak interact (west) reply: {"block":{"block":"minecraft:red_shulker_box",...},"ok":true,"screen":"container"}
+  filter entry after the shulker capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:6,id:\"minecraft:coal\"},{count:4,id:\"minecraft:lapis_lazuli\"}],mode:\"Whitelist\"}}","count":1,"item\":\"rftoolsbase:filter_module\",\"slot\":8}]
+  parsed capture title: 'Mode: Whitelist (2 entries)' slots: [{"slot":300,"item":"minecraft:coal","count":1},{"slot":301,"item":"minecraft:lapis_lazuli","count":1}]
+  parsed capture line: 'Filter captured Mode: Whitelist: minecraft:coal x6, minecraft:lapis_lazuli x4'
+  shulker contents after capture (parsed): [coal x6, lapis x4 unchanged exact]
+  parsed read-back title: 'Mode: Whitelist (2 entries)' slots: [coal, lapis]
+  shulker done: sneak capture wrote exactly the merged shulker contents (component, title, line exact), shulker unchanged exact, plain read-back exact
+PASS: …
+EXIT:0
+```
+
+Vision (offscreen leg, mandatory read): `rftoolsbase-filter-shulker-screen.png`
+(copied into the evidence folder) was opened and read — the capture
+view titled `Mode: Whitelist (2 entries)` with a coal and a lapis
+lazuli in its first slots and the capture line in chat, matching the
+parsed assertions in the same run.
+
+SELFTEST_S9=1 (harness exact form; earlier SELFTEST flips all fail
+before AA): `FAIL: SELFTEST: the sneak shulker click captured coal
+x6 + lapis x4 into the held module, so the assertion is alive
+(observed …)` + `EXIT:1` (`e2e-selftest-s9.log`).
+
+### Coverage at this pin (0.2.19)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` capture from a shulker box | **tested** — AA same run (offscreen, released-launcher game): red shulker box filled coal x6 + lapis_lazuli x4 (contents parsed exact before), sneak-click with module held captures exactly the merged contents (parsed component coal x6 + lapis x4 Whitelist exact, title `Mode: Whitelist (2 entries)`, capture line exact), shulker contents unchanged exact after, plain use reopens the exact read view; family routing (plain + 16 colours) unit-pinned, one coloured leg proves the shared saved-Items read; screenshot read and matching; SELFTEST_S9 EXIT:1 |
+| `filter_module` capture from other inventories (hopper, dispenser, modded containers) | **not ported (gated rows)** — routing lands chest, barrel and the shulker family only |
+| `filter_module` GUI (toggles, entry add/remove/expand, tag branch), chest/barrel captures, sneak-click-a-block entry | **tested** — R/V/W/X/T/S/U/Y/M/Z/Q same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.19
+
+Adds Filter Module capture from shulker boxes at Horizon 7ec3f5b.
+A sneak right-click with the module held on any shulker box — plain
+or coloured — now captures its contents exactly like a chest,
+proven in game on a red shulker box (parsed component reads the
+filled coal and lapis entries merged with the Whitelist mode,
+capture line and read-back title exact, shulker contents unchanged).
+Other inventory blocks stay on the add-the-block route until their
+own gate lands them. The three standing blocked rows were
+re-measured at 7ec3f5b and stand. Version 0.2.19; 65 tests green.
+
+### Next slice
+
+**Filter Module capture from a hopper (next inventory row)** — gate
+first: upstream any-inventory capture (`FilterModuleItem.java:62-82`),
+the hopper block-entity saved `Items` shape at this pin (hopper
+saves its five slots the same way, but ticks items through — gate
+whether the snapshot read is stable), and Capture-vs-AddBlock
+routing for `minecraft:hopper` — or `blocked(symbol)` if the pin
+names no stable read. It fits the same machines tier as the next
+action on the existing Filter Part. The in-game assertion: place a
+hopper with a block above feeding nothing, fill a known mix parsed
+exact, sneak-click with the module held and parse the held module —
+component reads exactly the merged hopper contents Whitelist, title
+count exact, capture line exact, hopper contents unchanged; plain
+click reopens the read view exact; phases
+M/Q/R/S/T/U/V/W/X/Y/Z/AA unchanged exact in the same run (offscreen
+screenshot read-opened); SELFTEST_S10 inverts the capture and fails
 naming the observed entry. Re-measure
 `blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and

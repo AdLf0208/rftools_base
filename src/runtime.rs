@@ -385,6 +385,9 @@ pub enum FilterTarget {
     Chest,
     /// A barrel inventory, captured exactly like the chest.
     Barrel,
+    /// A shulker box inventory (plain or any colour), captured exactly
+    /// like the chest.
+    Shulker,
     /// Any other clicked block: upstream adds that block itself.
     Block,
     /// No block under the click: nothing can be captured or added.
@@ -392,14 +395,17 @@ pub enum FilterTarget {
 }
 
 /// The target one clicked block id names: the capture inventories this
-/// port lands (chest, barrel), any other block, or air. Other
-/// inventory blocks stay `Block` until their own gate lands them.
+/// port lands (chest, barrel, the shulker box family), any other
+/// block, or air. Other inventory blocks stay `Block` until their own
+/// gate lands them.
 #[must_use]
 pub fn filter_target(block_id: &str) -> FilterTarget {
     match block_id {
         "minecraft:chest" => FilterTarget::Chest,
         "minecraft:barrel" => FilterTarget::Barrel,
+        "minecraft:shulker_box" => FilterTarget::Shulker,
         "minecraft:air" => FilterTarget::Air,
+        _ if block_id.ends_with("_shulker_box") => FilterTarget::Shulker,
         _ => FilterTarget::Block,
     }
 }
@@ -425,7 +431,9 @@ pub enum FilterAction {
 #[must_use]
 pub const fn filter_action(sneaking: bool, target: FilterTarget) -> FilterAction {
     match (sneaking, target) {
-        (true, FilterTarget::Chest | FilterTarget::Barrel) => FilterAction::Capture,
+        (true, FilterTarget::Chest | FilterTarget::Barrel | FilterTarget::Shulker) => {
+            FilterAction::Capture
+        }
         (true, FilterTarget::Block) => FilterAction::AddBlock,
         _ => FilterAction::NoEffect,
     }
@@ -1117,6 +1125,42 @@ mod tests {
         );
         assert_eq!(
             filter_action(false, FilterTarget::Barrel),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn a_shulker_box_family_is_a_capture_target() {
+        // Upstream FilterModuleItem.useOn: any inventory block entity
+        // captures, shulker boxes included in every colour. The plain
+        // id and all sixteen colour ids route Capture; lookalikes do
+        // not, and only a sneak click captures.
+        assert_eq!(
+            filter_target("minecraft:shulker_box"),
+            FilterTarget::Shulker
+        );
+        assert_eq!(
+            filter_target("minecraft:red_shulker_box"),
+            FilterTarget::Shulker
+        );
+        assert_eq!(
+            filter_target("minecraft:light_blue_shulker_box"),
+            FilterTarget::Shulker
+        );
+        assert_eq!(
+            filter_target("minecraft:black_shulker_box"),
+            FilterTarget::Shulker
+        );
+        assert_eq!(
+            filter_target("minecraft:shulker_shell"),
+            FilterTarget::Block
+        );
+        assert_eq!(
+            filter_action(true, FilterTarget::Shulker),
+            FilterAction::Capture
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::Shulker),
             FilterAction::NoEffect
         );
     }
