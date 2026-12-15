@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.14**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.15**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -2523,5 +2523,122 @@ click on a fresh module changes nothing parsed; phases
 M/Q/R/S/T/U/V unchanged exact in the same run; SELFTEST_S5 inverts
 the toggle and fails naming the observed entry (offscreen screenshot
 read-opened). Re-measure `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module GUI components toggle (2026-12-15, 0.2.15)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/componentstoggle-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`,
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `GuiFilterModule.java:87-90` components choice (Off =
+ignore components, On index 1 = components must match), initials
+from the held stack at 100-103 (default false), and
+`updateSettings` at 261-271 preserving stacks, tags, mode and the
+damage choice. Pin routing without collision: Native 26 (screen
+326) mode, Native 25 (screen 325) damage, entries Native 0..=23
+remove below the toggle slots, and the new Native 24 (screen 324)
+components toggle routed before remove — a filter with 25+ entries
+shadows remove at slot 24, the same stated cap class as damage at
+25+ and mode at 26+. Component form re-derived from damage: NBT
+byte `components:1b` present only when on (absent = false), BTreeMap
+key order components, damage, items, mode in the parsed form, and
+toggling back restores the byte-exact prior entry. Title unchanged;
+lines `Filter component mode: match` / `Filter component mode:
+ignore`. The mod toggle stays deferred (surface present, Native 23
+named future slot).
+
+### Ladder (pin `7ec3f5b`; forwarded first per step, e2e offscreen)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/componentstoggle-gate/`
+(gate: `gate.log`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`toggle_components_match` / field / slot missing) |
+| test | forwarded | **58 passed**, 0 failed (55 baseline + 3 components tests, incl. preservation through damage/mode/remove/add/tag edits) |
+| clippy | forwarded (`lint` step) | exit 0, 0 warnings |
+| fmt | forwarded `--check` (diff applied by hand, re-checked) | `FMT_OK` |
+| build x2 | forwarded, stale lock deleted first | **91,016 B**, SHA-256 `ad2b31e641405c520ab12b80a2eccc2ae39615fc17497e0f7dd2609ae670e6aa`, byte-identical (`CMP_IDENTICAL`), 96 entries, no packed Cargo.lock |
+| check + fits | forwarded, SDK base = `7ec3f5b` channel | `rftoolsbase 0.2.15 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (58 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **failed** exit 7 (no far-side nightly/MC) → pin-built calls-aware launcher, local slot step=build | `native-7ec3f5b-f231d74cd413`, rftoolsbase 0.2.15 only, exit 0 |
+| e2e (offscreen) | forwarded **failed** EXIT:127 (far-side path) → scoped-local step=e2e only | A-W **PASS**, `EXIT:0` |
+| e2e SELFTEST_S5 | scoped-local | **FAIL** at W naming the observed components entry, `EXIT:1` |
+
+### In-game transcript (quoted from `e2e-final.log`, same run as A-V)
+
+```
+== W fresh control: the components-slot click on a fresh module stores nothing ==
+  fresh filter entry after the components click (parsed): [{"count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  fresh view title after the components click (parsed): 'Mode: Whitelist (0 entries)'
+== W: filter GUI components toggle (components slot on; damage and remove preserve it) ==
+  filter entry after components on (parsed): [{"components":"{\"rftoolsbase:filter\":{components:1b,items:[{count:5,id:\"minecraft:diamond\"},{count:5,id:\"minecraft:emerald\"},{count:1,id:\"#minecraft:trim_materials\"},{count:4,id:\"minecraft:redstone\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  view title after components on (parsed): 'Mode: Whitelist (4 entries)'
+  parsed components-on line: 'Filter component mode: match'
+  filter entry with both flags (parsed): [{components:1b,damage:1b,items unchanged,mode unchanged}]
+  filter entry after damage back off (parsed): [components-only entry exact as after toggle-on]
+  filter entry after the remove (parsed): [{components:1b,items:[diamond,#trim,redstone],mode unchanged}]
+  filter entry after components back (parsed): [no flag keys, items exact]
+  parsed components-off line: 'Filter component mode: ignore'
+  components done: components slot flipped on (component components:1b exact, entries/mode/damage/title unchanged, line exact), preserved through damage and remove, and back off exact
+PASS: …
+EXIT:0
+```
+
+Vision (offscreen leg, mandatory read): `rftoolsbase-filter-components-screen.png`
+(copied into the evidence folder) was opened and read — the view
+titled `Mode: Whitelist (4 entries)` with diamond, emerald and
+redstone rendered (tag slot blank) and the `Filter component mode:
+match` line in chat, matching the parsed assertions in the same run.
+
+SELFTEST_S5=1 (harness exact form; earlier SELFTEST flips all fail
+before W): `FAIL: SELFTEST: the GUI components toggle flipped the
+held module to components-match, so the assertion is alive
+(observed …components:1b…)` + `EXIT:1` (`e2e-selftest-s5.log`).
+
+### Coverage at this pin (0.2.15)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` GUI components toggle | **tested** — W same run (offscreen): fresh-module components-slot click stores nothing exact; on the captured/tagged module the click writes exactly `components:1b` (parsed component exact with entries, mode, damage flag and title unchanged, toggle line exact); a damage toggle round-trip carries both flags exact and back; an entry remove keeps `components:1b` exact; toggle back drops exactly the flag; unit pins prove preservation through damage/mode/remove/add/tag edits; screenshot read and matching; SELFTEST_S5 EXIT:1 |
+| `filter_module` GUI mod choice toggle | **deferred (surface present)** — gate names Native 23 as the future slot; minimal-subset scope landed components only |
+| `filter_module` GUI damage toggle, entry add/remove, tag branch, mode toggle, capture, sneak-click-a-block entry | **tested** — V/T/S/U/R/M/Q same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.15
+
+Adds the Filter Module GUI components toggle at Horizon 7ec3f5b. The
+third-to-last display slot flips the components must-match flag on
+the held module, proven in game (parsed component gains exactly the
+components byte with entries, mode, damage flag and title unchanged
+and the toggle line exact; the flag survives a damage toggle
+round-trip and an entry remove exact; toggling back restores the
+exact prior entry), while the same click on a fresh module stores
+nothing. The mod toggle stays deferred: its write surface is present
+and named in the gate, with the next display slot reserved for it.
+The three standing blocked rows were re-measured at 7ec3f5b and
+stand. Version 0.2.15; 58 tests green.
+
+### Next slice
+
+**Filter Module GUI mod toggle (last choice flag)** — upstream
+`GuiFilterModule.java:91-94` mod choice, same `updateSettings` write
+path. Gate first: Native 23 routing (remove at 23+ shadowed, stated
+cap), `mod:1b` component form, `Filter mod mode: match/ignore` lines,
+and preservation through damage/components/mode/remove/add/tag edits.
+It fits the same machines tier as the next action on the existing
+Filter Part. The in-game assertion: capture phase M, toggle mod on,
+parse the held module — component carries `mod:1b` with entries,
+mode, damage, components and title unchanged exact and the toggle
+line exact; toggle back restores the exact prior entry; the same
+click on a fresh module changes nothing parsed; phases
+M/Q/R/S/T/U/V/W unchanged exact in the same run (offscreen screenshot
+read-opened); SELFTEST_S6 inverts the toggle and fails naming the
+observed entry. Re-measure `blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and
 `blocked(no-open-book-handle)` at the then-pin before other work.
