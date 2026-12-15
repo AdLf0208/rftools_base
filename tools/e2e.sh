@@ -171,6 +171,15 @@
 #
 # SELFTEST_S7=1 flips Y's expand assertion (it requires the expand
 # click to have kept the diamond entry), proving the leg can fail.
+#
+#  Z  filter capture from a barrel (upstream sneak-click on an
+#     inventory): a sneak click with the module held on a filled
+#     barrel captures its merged contents (component exact, capture
+#     line exact, barrel unchanged) and a plain use reopens that
+#     exact read view.
+#
+# SELFTEST_S8=1 flips Z's capture assertion (it requires the barrel
+# click to have captured nothing), proving the leg can fail.
 set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFB_DEBUG:-}" ] || set -x
@@ -190,6 +199,7 @@ SELFTEST_S4=${SELFTEST_S4:-0}
 SELFTEST_S5=${SELFTEST_S5:-0}
 SELFTEST_S6=${SELFTEST_S6:-0}
 SELFTEST_S7=${SELFTEST_S7:-0}
+SELFTEST_S8=${SELFTEST_S8:-0}
 KEEP=${KEEP:-0}
 WORLD=RFToolsBaseE2E
 X0=200
@@ -1675,6 +1685,110 @@ echo "  view title after the tag-entry expand click (parsed): '$Y_TITLE_INERT'"
 [ "$Y_TITLE_INERT" = "Mode: Whitelist (5 entries)" ] \
     || fail "the view title after the tag-entry expand click is '$Y_TITLE_INERT'"
 echo "  expand done: sneak click replaced diamond by its deduped tags exact (component, title, line exact), plain click still removes as in S, tag-entry and fresh expands inert exact"
+echo "== Z: sneak-click a filled barrel captures its merged contents =="
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+BARREL_X=$((SX - 4))
+ctl command "execute in minecraft:the_end run fill $BARREL_X 100 $CHEST_Z $BARREL_X 100 $CHEST_Z minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run fill $BARREL_X 101 $CHEST_Z $BARREL_X 102 $CHEST_Z minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+ctl setblock "$BARREL_X" 101 "$CHEST_Z" minecraft:barrel >/dev/null || fail "the barrel did not place"
+ctl wait 4 >/dev/null
+[ "$(block_name "$BARREL_X" 101 "$CHEST_Z")" = "minecraft:barrel" ] \
+    || fail "the block at the barrel cell is '$(block_name "$BARREL_X" 101 "$CHEST_Z")', not a barrel"
+ctl container "$BARREL_X" 101 "$CHEST_Z" minecraft:gold_ingot 7 >/dev/null || fail "filling the barrel with gold failed"
+ctl container "$BARREL_X" 101 "$CHEST_Z" minecraft:iron_ingot 2 >/dev/null || fail "filling the barrel with iron failed"
+ctl wait 6 >/dev/null
+EMPTY_SLOT_Z=$(ctl inventory | jq -r '[.hotbar[] | select(.item == null) | .slot] | first // ""')
+[ -n "$EMPTY_SLOT_Z" ] && [ "$EMPTY_SLOT_Z" != null ] \
+    || fail "no empty hotbar slot for the barrel read: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((EMPTY_SLOT_Z + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((BARREL_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$BARREL_X" 101 "$CHEST_Z" west >/dev/null || fail "the plain barrel read interact failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the barrel read opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+Z_CONTENTS_BEFORE=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  barrel contents before capture (parsed): $Z_CONTENTS_BEFORE"
+[ "$Z_CONTENTS_BEFORE" = '[{"slot":300,"item":"minecraft:gold_ingot","count":7},{"slot":301,"item":"minecraft:iron_ingot","count":2}]' ] \
+    || fail "the barrel contents before capture are $Z_CONTENTS_BEFORE, expected gold x7 then iron x2"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((BARREL_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (Z capture)"
+ctl interact "$BARREL_X" 101 "$CHEST_Z" west >/dev/null || fail "the sneak barrel capture click failed"
+ctl wait 6 >/dev/null
+ctl key shift up >/dev/null
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the barrel capture opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+Z_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the barrel capture (parsed): $Z_AFTER"
+Z_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:7,id:\\\"minecraft:gold_ingot\\\"},{count:2,id:\\\"minecraft:iron_ingot\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+echo "  filter entry expected after the barrel capture (parsed): $Z_EXPECTED"
+if [ "$SELFTEST_S8" = 1 ]; then
+    echo "(selftest_s8: asserting the barrel capture captured nothing)"
+    [ "$Z_AFTER" != "$Z_EXPECTED" ] \
+        || fail "SELFTEST: the sneak barrel click captured gold x7 + iron x2 into the held module, so the assertion is alive (observed $Z_AFTER)"
+fi
+[ "$Z_AFTER" = "$Z_EXPECTED" ] \
+    || fail "the barrel capture did not write exactly the merged barrel contents: got $Z_AFTER, expected $Z_EXPECTED"
+Z_CAPTURE_TITLE=$(ctl screen | screen_title)
+Z_CAPTURE_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed capture title: '$Z_CAPTURE_TITLE' slots: $Z_CAPTURE_SLOTS"
+[ "$Z_CAPTURE_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the barrel capture title is '$Z_CAPTURE_TITLE', expected 'Mode: Whitelist (2 entries)'"
+[ "$Z_CAPTURE_SLOTS" = '[{"slot":300,"item":"minecraft:gold_ingot","count":1},{"slot":301,"item":"minecraft:iron_ingot","count":1}]' ] \
+    || fail "the barrel capture slots are $Z_CAPTURE_SLOTS"
+Z_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Whitelist: minecraft:gold_ingot x7, minecraft:iron_ingot x2" | head -1 || true)
+echo "  parsed capture line: '$Z_LINE'"
+[ "$Z_LINE" = "Filter captured Mode: Whitelist: minecraft:gold_ingot x7, minecraft:iron_ingot x2" ] \
+    || fail "the barrel capture line is '$Z_LINE'"
+Z_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-barrel-screen.png"
+ctl screenshot "$Z_SHOT" >/dev/null 2>&1 || echo "  (barrel screenshot refused: $Z_SHOT)"
+echo "  barrel screenshot: $Z_SHOT"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "== Z read-back: the barrel is unchanged and a plain use reopens the captured view =="
+ctl select $((EMPTY_SLOT_Z + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((BARREL_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$BARREL_X" 101 "$CHEST_Z" west >/dev/null || fail "the barrel read-back interact failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the barrel read-back opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+Z_CONTENTS_AFTER=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  barrel contents after capture (parsed): $Z_CONTENTS_AFTER"
+[ "$Z_CONTENTS_AFTER" = "$Z_CONTENTS_BEFORE" ] \
+    || fail "the barrel contents changed across the capture: before $Z_CONTENTS_BEFORE, after $Z_CONTENTS_AFTER"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $X0.5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$X0" 100 0 up >/dev/null || fail "the plain filter use after the barrel capture failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the plain filter use after the barrel capture opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+Z_READ_TITLE=$(ctl screen | screen_title)
+Z_READ_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed read-back title: '$Z_READ_TITLE' slots: $Z_READ_SLOTS"
+[ "$Z_READ_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the read-back title after the barrel capture is '$Z_READ_TITLE'"
+[ "$Z_READ_SLOTS" = '[{"slot":300,"item":"minecraft:gold_ingot","count":1},{"slot":301,"item":"minecraft:iron_ingot","count":1}]' ] \
+    || fail "the read-back slots after the barrel capture are $Z_READ_SLOTS"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "  barrel done: sneak capture wrote exactly the merged barrel contents (component, title, line exact), barrel unchanged exact, plain read-back exact"
 ctl close >/dev/null 2>&1 || true
 ctl wait 4 >/dev/null
 echo "  removal done: emerald entry removed exact (component, title, line and slots), second click inert exact"
@@ -2038,4 +2152,4 @@ echo "  parsed mode announcement: '$WRENCH_LINE'"
     || fail "the toggle-back announcement is '$WRENCH_LINE'"
 echo "  toggle back done: smartwrench=1, smartwrench_select=0 (same slot), announcement exact"
 
-echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact); the smartwrench sneak pickup removes the placed machine to minecraft:air and returns its item x1 carrying rftoolsbase:machine_data + rftoolsbase:infused, re-placing it reads back the exact pre-pickup numbers, and a sneak click on stone picks nothing up; the filter module's sneak click on the placed machine_infuser merges exactly rftoolsbase:machine_infuser x1 into its captured diamond/emerald entries (parsed component, entry line and 3-entry read view exact) with the block state and numbers unchanged, while sneak clicks in air and on the chest leave the parsed filter entry unchanged exact; the filter GUI mode toggle flips the captured module Whitelist->Blacklist (parsed component, title 'Mode: Blacklist (2 entries)' and toggle line exact) and back to the exact captured entry, and the same click on a fresh module stores nothing; the filter GUI entry-remove click on the emerald display slot removes exactly that entry (parsed component diamond x5 only with mode Whitelist unchanged, title 'Mode: Whitelist (1 entry)', remove line and one-slot view exact), a second click on the emptied slot changes nothing, the same click on a fresh module's empty display slot stores nothing, and a chest recapture restores the captured entry exact; the filter GUI entry-add click on a filled emerald player slot merges exactly that stack back (parsed component diamond x5 plus emerald x5 Whitelist exact, title 'Mode: Whitelist (2 entries)', add line exact), while empty player-slot clicks on the captured and on a fresh module store nothing; the filter GUI sneak-click tag branch appends exactly the clicked redstone stack tag as a hash-prefixed entry (parsed component with the trim_materials tag entry at count 1 and mode unchanged, title 'Mode: Whitelist (3 entries)', tag line exact), a plain click on the same slot then appends the redstone stack itself as in the add leg, and sneak clicks on empty slots store nothing on the captured or a fresh module; the filter GUI damage toggle flips the damage must-match flag on the captured entries (parsed component gains damage:1b with entries, mode and title unchanged, toggle line exact) and back to the exact pre-toggle entry, and the same click on a fresh module stores nothing; the filter GUI components toggle flips the components must-match flag (parsed component gains components:1b with entries, mode, damage flag and title unchanged, toggle line exact), survives a damage toggle round-trip and an entry remove exact, toggles back exact, and the same click on a fresh module stores nothing; the filter GUI mod toggle flips the mod must-match flag (parsed component gains mod:1b with entries, mode, damage, components and title unchanged, toggle line exact), survives damage and components round-trips and one entry add exact, toggles back exact, and the same click on a fresh module stores nothing; the filter GUI expand-to-tags sneak click replaces the diamond entry by its deduped tags (parsed component with the tag entries appended and mode unchanged, title 'Mode: Whitelist (6 entries)', expand line exact), a plain click on the same slot still removes as in the remove leg, and expanding a tag entry or a fresh module slot stores nothing"
+echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact); the smartwrench sneak pickup removes the placed machine to minecraft:air and returns its item x1 carrying rftoolsbase:machine_data + rftoolsbase:infused, re-placing it reads back the exact pre-pickup numbers, and a sneak click on stone picks nothing up; the filter module's sneak click on the placed machine_infuser merges exactly rftoolsbase:machine_infuser x1 into its captured diamond/emerald entries (parsed component, entry line and 3-entry read view exact) with the block state and numbers unchanged, while sneak clicks in air and on the chest leave the parsed filter entry unchanged exact; the filter GUI mode toggle flips the captured module Whitelist->Blacklist (parsed component, title 'Mode: Blacklist (2 entries)' and toggle line exact) and back to the exact captured entry, and the same click on a fresh module stores nothing; the filter GUI entry-remove click on the emerald display slot removes exactly that entry (parsed component diamond x5 only with mode Whitelist unchanged, title 'Mode: Whitelist (1 entry)', remove line and one-slot view exact), a second click on the emptied slot changes nothing, the same click on a fresh module's empty display slot stores nothing, and a chest recapture restores the captured entry exact; the filter GUI entry-add click on a filled emerald player slot merges exactly that stack back (parsed component diamond x5 plus emerald x5 Whitelist exact, title 'Mode: Whitelist (2 entries)', add line exact), while empty player-slot clicks on the captured and on a fresh module store nothing; the filter GUI sneak-click tag branch appends exactly the clicked redstone stack tag as a hash-prefixed entry (parsed component with the trim_materials tag entry at count 1 and mode unchanged, title 'Mode: Whitelist (3 entries)', tag line exact), a plain click on the same slot then appends the redstone stack itself as in the add leg, and sneak clicks on empty slots store nothing on the captured or a fresh module; the filter GUI damage toggle flips the damage must-match flag on the captured entries (parsed component gains damage:1b with entries, mode and title unchanged, toggle line exact) and back to the exact pre-toggle entry, and the same click on a fresh module stores nothing; the filter GUI components toggle flips the components must-match flag (parsed component gains components:1b with entries, mode, damage flag and title unchanged, toggle line exact), survives a damage toggle round-trip and an entry remove exact, toggles back exact, and the same click on a fresh module stores nothing; the filter GUI mod toggle flips the mod must-match flag (parsed component gains mod:1b with entries, mode, damage, components and title unchanged, toggle line exact), survives damage and components round-trips and one entry add exact, toggles back exact, and the same click on a fresh module stores nothing; the filter GUI expand-to-tags sneak click replaces the diamond entry by its deduped tags (parsed component with the tag entries appended and mode unchanged, title 'Mode: Whitelist (6 entries)', expand line exact), a plain click on the same slot still removes as in the remove leg, and expanding a tag entry or a fresh module slot stores nothing; a sneak-click on a filled barrel captures exactly its merged contents (parsed component gold_ingot x7 plus iron_ingot x2 Whitelist exact, capture line and read-back title exact) with the barrel contents unchanged"

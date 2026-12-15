@@ -17,7 +17,7 @@ migration are in `notes.md`; the content decisions are in `CONTENT.md`.
 ## Layout (flat SDK package, mod API 0.2)
 
 ```
-horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.17,
+horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.18,
                                    api 0.2, [native] 7ec3f5b / e59da90
 Cargo.toml                         one crate; horizon-mod-api from .horizon/sdk/
 src/lib.rs                         the one impl Hooks (register, component_types, commands,

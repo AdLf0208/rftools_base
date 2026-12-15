@@ -383,10 +383,25 @@ impl FilterMode {
 pub enum FilterTarget {
     /// An inventory the module reads contents from (the chest phase M reads).
     Chest,
+    /// A barrel inventory, captured exactly like the chest.
+    Barrel,
     /// Any other clicked block: upstream adds that block itself.
     Block,
     /// No block under the click: nothing can be captured or added.
     Air,
+}
+
+/// The target one clicked block id names: the capture inventories this
+/// port lands (chest, barrel), any other block, or air. Other
+/// inventory blocks stay `Block` until their own gate lands them.
+#[must_use]
+pub fn filter_target(block_id: &str) -> FilterTarget {
+    match block_id {
+        "minecraft:chest" => FilterTarget::Chest,
+        "minecraft:barrel" => FilterTarget::Barrel,
+        "minecraft:air" => FilterTarget::Air,
+        _ => FilterTarget::Block,
+    }
 }
 
 /// What one click with the Filter Module does before the block's own use
@@ -410,7 +425,7 @@ pub enum FilterAction {
 #[must_use]
 pub const fn filter_action(sneaking: bool, target: FilterTarget) -> FilterAction {
     match (sneaking, target) {
-        (true, FilterTarget::Chest) => FilterAction::Capture,
+        (true, FilterTarget::Chest | FilterTarget::Barrel) => FilterAction::Capture,
         (true, FilterTarget::Block) => FilterAction::AddBlock,
         _ => FilterAction::NoEffect,
     }
@@ -1078,6 +1093,30 @@ mod tests {
         );
         assert_eq!(
             filter_action(false, FilterTarget::Air),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn a_barrel_is_a_capture_target_like_the_chest() {
+        // Upstream FilterModuleItem.useOn: any inventory block entity
+        // captures; this slice lands the barrel beside the chest.
+        // Other blocks still add as one entry, air does nothing, and
+        // only a sneak click captures.
+        assert_eq!(filter_target("minecraft:chest"), FilterTarget::Chest);
+        assert_eq!(filter_target("minecraft:barrel"), FilterTarget::Barrel);
+        assert_eq!(filter_target("minecraft:stone"), FilterTarget::Block);
+        assert_eq!(
+            filter_target("rftoolsbase:machine_infuser"),
+            FilterTarget::Block
+        );
+        assert_eq!(filter_target("minecraft:air"), FilterTarget::Air);
+        assert_eq!(
+            filter_action(true, FilterTarget::Barrel),
+            FilterAction::Capture
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::Barrel),
             FilterAction::NoEffect
         );
     }

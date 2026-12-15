@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.17**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.18**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -2884,5 +2884,113 @@ click reopens the read view exact; phases M/Q/R/S/T/U/V/W/X/Y
 unchanged exact in the same run (offscreen screenshot read-opened);
 SELFTEST_S8 inverts the capture and fails naming the observed entry.
 Re-measure `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module capture from a barrel (2026-12-15, 0.2.18)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/barrelcapture-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`,
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `FilterModuleItem.java:62-82` (`useOn` crouching: any block
+entity `InventoryTools.isInventory` captures all its items via
+`addStack`, else the clicked block itself is added) and patchouli
+`tools/filtermodule` ("Sneak right click on an inventory (like a
+chest) to add all items/block in that inventory"). Landed chest route
+re-derived: block-id classification to `FilterTarget`, saved `Items`
+read with declared-slots fallback (`chest_entries`), merged-count
+capture (the port deviation from upstream count-1 dedup, unchanged).
+Routing table landed this slice: `minecraft:chest` and
+`minecraft:barrel` capture, `minecraft:air` nothing, every other
+block (including other inventories) adds itself — barrel-only
+subset, other inventory blocks gated rows only. Barrel saved-items
+read measured by the leg: the captured component equals the barrel
+contents parsed before the click.
+
+### Ladder (pin `7ec3f5b`; forwarded first per step, e2e offscreen)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/barrelcapture-gate/`
+(gate: `gate.log`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`filter_target` / `Barrel` missing) |
+| test | forwarded | **64 passed**, 0 failed (63 baseline + 1 routing test; merged/dedup/empty capture pins from earlier slices intact) |
+| clippy | forwarded (`lint` step) | exit 0, 0 warnings |
+| fmt | forwarded `--check` (diffs applied by hand, re-checked) | `FMT_OK` |
+| build x2 | forwarded, stale lock deleted first | **92,867 B**, SHA-256 `5d61ee20fe5d568c4e22006f8d003df5743fc8f1de66205c71f873467cd1e5ce`, byte-identical (`CMP_IDENTICAL`), 96 entries, no packed Cargo.lock |
+| check + fits | forwarded, SDK base = `7ec3f5b` channel | `rftoolsbase 0.2.18 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (64 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **failed** exit 7 (no far-side nightly/MC) → **released launcher 0.2.110 local** (repinned primary; pin-built override NOT needed) | `native-7ec3f5b-0e42b0953602`, rftoolsbase 0.2.18 only, exit 0 |
+| e2e (offscreen) | forwarded **failed** EXIT:127 (far-side path) → scoped-local step=e2e only, released-launcher game | A-Z **PASS**, `EXIT:0` |
+| e2e SELFTEST_S8 | scoped-local, released-launcher game | **FAIL** at Z naming the observed captured entry, `EXIT:1` |
+
+### In-game transcript (quoted from `e2e-final.log`, same run as A-Y)
+
+```
+== Z: sneak-click a filled barrel captures its merged contents ==
+  barrel contents before capture (parsed): [{"slot":300,"item":"minecraft:gold_ingot","count":7},{"slot":301,"item":"minecraft:iron_ingot","count":2}]
+  filter entry after the barrel capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:7,id:\"minecraft:gold_ingot\"},{count:2,id:\"minecraft:iron_ingot\"}],mode:\"Whitelist\"}}","count":1,"item\":\"rftoolsbase:filter_module\",\"slot\":8}]
+  parsed capture title: 'Mode: Whitelist (2 entries)' slots: [{"slot":300,"item":"minecraft:gold_ingot","count":1},{"slot":301,"item":"minecraft:iron_ingot","count":1}]
+  parsed capture line: 'Filter captured Mode: Whitelist: minecraft:gold_ingot x7, minecraft:iron_ingot x2'
+  barrel contents after capture (parsed): [gold x7, iron x2 unchanged exact]
+  parsed read-back title: 'Mode: Whitelist (2 entries)' slots: [gold, iron]
+  barrel done: sneak capture wrote exactly the merged barrel contents (component, title, line exact), barrel unchanged exact, plain read-back exact
+PASS: …
+EXIT:0
+```
+
+Vision (offscreen leg, mandatory read): `rftoolsbase-filter-barrel-screen.png`
+(copied into the evidence folder) was opened and read — the capture
+view titled `Mode: Whitelist (2 entries)` with a gold ingot and an
+iron ingot in its first slots and the capture line in chat, matching
+the parsed assertions in the same run.
+
+SELFTEST_S8=1 (harness exact form; earlier SELFTEST flips all fail
+before Z): `FAIL: SELFTEST: the sneak barrel click captured gold x7
++ iron x2 into the held module, so the assertion is alive (observed
+…)` + `EXIT:1` (`e2e-selftest-s8.log`).
+
+### Coverage at this pin (0.2.18)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` capture from a barrel | **tested** — Z same run (offscreen, released-launcher game): barrel filled gold_ingot x7 + iron_ingot x2 (contents parsed exact before), sneak-click with module held captures exactly the merged contents (parsed component gold x7 + iron x2 Whitelist exact, title `Mode: Whitelist (2 entries)`, capture line exact), barrel contents unchanged exact after, plain use reopens the exact read view; screenshot read and matching; SELFTEST_S8 EXIT:1 |
+| `filter_module` capture from other inventories (shulker box, hopper, dispenser, modded containers) | **not ported (gated rows)** — routing table lands chest + barrel only; other blocks still add themselves until their gate names the saved-items shape |
+| `filter_module` GUI (mode/damage/components/mod toggles, entry add/remove/expand, tag branch), sneak-click-a-block entry, chest capture | **tested** — R/V/W/X/T/S/U/Y/M/Q same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.18
+
+Adds Filter Module capture from a barrel at Horizon 7ec3f5b. A sneak
+right-click with the module held on a barrel now captures its
+contents exactly like a chest, proven in game (parsed component
+reads the filled gold and iron entries merged with the Whitelist
+mode, capture line and read-back title exact, barrel contents
+unchanged). Other inventory blocks stay on the add-the-block route
+until their own gate lands them. The three standing blocked rows
+were re-measured at 7ec3f5b and stand. Version 0.2.18; 64 tests green.
+
+### Next slice
+
+**Filter Module capture from a shulker box (next inventory row)** —
+gate first: upstream `FilterModuleItem.java:62-82` any-inventory
+capture, the shulker block-id family (plain plus sixteen colours)
+routing on the pin, and its saved `Items` read shape at this pin —
+or `blocked(symbol)` for the family if no surface names it. It fits
+the same machines tier as the next action on the existing Filter
+Part. The in-game assertion: place and fill a (coloured) shulker box
+with a known mix parsed exact, sneak-click with the module held and
+parse the held module — component reads exactly the merged shulker
+contents Whitelist, title count exact, capture line exact, shulker
+contents unchanged; plain click reopens the read view exact; phases
+M/Q/R/S/T/U/V/W/X/Y/Z unchanged exact in the same run (offscreen
+screenshot read-opened); SELFTEST_S9 inverts the capture and fails
+naming the observed entry. Re-measure
+`blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and
 `blocked(no-open-book-handle)` at the then-pin before other work.

@@ -30,9 +30,9 @@ use mod_api::{
 use runtime::{
     CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_COMPONENTS_SLOT, FILTER_DAMAGE_SLOT,
     FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FILTER_MOD_SLOT, FILTER_MODE_SLOT, FilterAction,
-    FilterData, FilterEntry, FilterMode, FilterTarget, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT,
-    Machine, MachineSnapshot, WrenchMode, add_filter_entry, add_filter_stack, add_filter_tags,
-    card_store, expand_filter_entry, pickup_applies, remove_filter_entry, toggle_components_match,
+    FilterData, FilterEntry, FilterMode, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine,
+    MachineSnapshot, WrenchMode, add_filter_entry, add_filter_stack, add_filter_tags, card_store,
+    expand_filter_entry, pickup_applies, remove_filter_entry, toggle_components_match,
     toggle_damage_ignore, toggle_filter_mode, toggle_mod_match, wrench_toggle,
 };
 
@@ -86,8 +86,6 @@ const COMPONENT_CARD: &str = "rftoolsbase:crafting_card";
 const CRAFTING_MENU: &str = "minecraft:crafting";
 /// The component the captured filter travels in (jar `FilterModuleData`).
 const COMPONENT_FILTER: &str = "rftoolsbase:filter";
-/// The inventory this slice captures from: a vanilla chest.
-const CHEST: &str = "minecraft:chest";
 /// The wrench tooltip's header line, jar lang
 /// `message.rftoolsbase.smartwrench.header` (the select item's header is the
 /// same string).
@@ -645,13 +643,7 @@ fn filter_capture(
     let level = player.level(&*host)?;
     let block = level.block(&*host, pos)?;
     let block_id = block.id(&*host);
-    let target = if block_id == CHEST {
-        FilterTarget::Chest
-    } else if block_id == "minecraft:air" {
-        FilterTarget::Air
-    } else {
-        FilterTarget::Block
-    };
+    let target = runtime::filter_target(&block_id);
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
     let (slot, mut stack) = held_filter_stack(host, player)?;
     let data = match runtime::filter_action(sneaking, target) {
@@ -670,8 +662,9 @@ fn filter_capture(
     Some(InteractionResult::Success)
 }
 
-/// The chest at `pos` as captured entries: its saved `Items` list first
-/// (slot order), falling back to the block entity's declared item slots.
+/// The inventory at `pos` (chest or barrel) as captured entries: its
+/// saved `Items` list first (slot order), falling back to the block
+/// entity's declared item slots.
 fn chest_entries(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Vec<FilterEntry> {
     let entity = host.block_entity(level, pos);
     let mut slots: Vec<(i32, String, u32)> = Vec::new();
