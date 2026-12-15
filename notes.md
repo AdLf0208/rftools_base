@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.20**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.21**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -3221,5 +3221,128 @@ M/Q/R/S/T/U/V/W/X/Y/Z/AA/AB unchanged exact in the same run
 before the capture click); SELFTEST_S11 inverts the capture and
 fails naming the observed entry. Re-measure
 `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module capture from a dispenser (2026-12-15, 0.2.21)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/dispensercapture-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`,
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `FilterModuleItem.java:62-82` captures any inventory block
+entity (`InventoryTools.isInventory`), dispenser included; patchouli
+`tools/filtermodule` states the same inventory rule. Routing table
+now: chest, barrel, shulker family, hopper and dispenser capture;
+air nothing; every other block (incl. the dropper, same nine-slot
+shape by vanilla design but deferred by the dispenser-only scope)
+still adds itself, gated rows only. Saved-`Items` read measured by
+the leg: the captured component equals the dispenser contents
+parsed before the click (nine-slot shape, first-seen merge order).
+Aim discipline (shulker/hopper lesson): the sneak interact reply is
+quoted and must report ok:true before any capture assertion, with
+bounded retries that re-teleport beside the target (the player
+drifts out of reach between failed tries under load — measured in
+the AC retries).
+
+### Ladder (pin `7ec3f5b`; forwarded first per step, e2e offscreen)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/dispensercapture-gate/`
+(gate: `gate.log`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`FilterTarget::Dispenser` missing) |
+| test | forwarded | **67 passed**, 0 failed (66 baseline + 1 dispenser routing test; merged/dedup capture pins intact) |
+| clippy | forwarded (`lint` step) | exit 0, 0 warnings |
+| fmt | forwarded `--check` (diffs applied by hand, re-checked) | `FMT_OK` |
+| build x2 | forwarded, stale lock deleted first | **93,406 B**, SHA-256 `b1622931b0293d7e136c390497b9ff58a225501c18035019c88f6e6367667d66`, byte-identical (`CMP_IDENTICAL`), 96 entries, no packed Cargo.lock |
+| check + fits | forwarded, SDK base = `7ec3f5b` channel | `rftoolsbase 0.2.21 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (67 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **failed** exit 7 (no far-side nightly/MC) → **released launcher 0.2.110 local** (repinned primary; pin-built override NOT needed) | `native-7ec3f5b-1380577357d5`, rftoolsbase 0.2.21 only, exit 0 |
+| e2e default (offscreen) | forwarded **failed** EXIT:127 (far-side path) → scoped-local step=e2e only, released-launcher game | A-AC **PASS**, `EXIT:0` |
+| e2e SELFTEST_S11 | forwarded **failed fresh** twice (`e2e-fwd-attempt.log`: missing far-side GAME export on the env form; `e2e-fwd-attempt2.log`: far-side jq exit 3 at e2e.sh:690 after EXPORT_BUILD_EXIT:0 with Nightly/SDK ensured) → scoped-local licensed negative leg, released-launcher game | first local run flaked at the AC aim race; rerun (bounded retries with re-teleport added, assertions unchanged) **FAIL** at AC naming the observed captured entry, `EXIT:1` |
+
+Placement note (owner correction 2026-12-15): this slice's first
+SELFTEST_S11 local waiter was terminated by the orchestrator under
+the queue-stall correction; the leg was re-issued forwarded first
+per exact leg (two fresh forwarded failures logged above), then
+scoped-local as licensed. Screens are part of the one e2e run: every
+screenshot in this slice was taken inside the default leg after its
+parsed assertions, in the same lease/game session, and read-opened
+afterward for comparison — no screenshot-only rebuild or lease.
+
+### In-game transcript (quoted from `e2e-final.log`, same run as A-AB)
+
+```
+== AC: sneak-click a filled dispenser captures its merged contents ==
+  dispenser contents before capture (parsed): [{"slot":300,"item":"minecraft:arrow","count":11},{"slot":301,"item":"minecraft:snowball","count":5}]
+  dispenser sneak interact (west, try 1) reply: {"block":{"block":"minecraft:dispenser",...},"ok":true,"screen":"container"}
+  filter entry after the dispenser capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:11,id:\"minecraft:arrow\"},{count:5,id:\"minecraft:snowball\"}],mode:\"Whitelist\"}}","count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":8}]
+  parsed capture title: 'Mode: Whitelist (2 entries)' slots: [{"slot":300,"item":"minecraft:arrow","count":1},{"slot":301,"item":"minecraft:snowball","count":1}]
+  parsed capture line: 'Filter captured Mode: Whitelist: minecraft:arrow x11, minecraft:snowball x5'
+  dispenser contents after capture (parsed): [arrow x11, snowball x5 unchanged exact]
+  parsed read-back title: 'Mode: Whitelist (2 entries)' slots: [arrow, snowball]
+  dispenser done: sneak capture wrote exactly the merged dispenser contents (component, title, line exact), dispenser unchanged exact, plain read-back exact
+PASS: …
+EXIT:0
+```
+
+Vision (offscreen leg, mandatory read, folded into the default run):
+`rftoolsbase-filter-dispenser-screen.png` (copied into the evidence
+folder) was taken inside the default e2e leg after the capture
+assertions passed and opened and read — the capture view titled
+`Mode: Whitelist (2 entries)` with an arrow and a snowball in its
+first slots and the capture line in chat, matching the parsed
+assertions in the same run.
+
+SELFTEST_S11=1 (harness exact form; earlier SELFTEST flips all fail
+before AC): `FAIL: SELFTEST: the sneak dispenser click captured
+arrow x11 + snowball x5 into the held module, so the assertion is
+alive (observed …)` + `EXIT:1` (`e2e-selftest-s11.log`).
+
+### Coverage at this pin (0.2.21)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` capture from a dispenser | **tested** — AC same run (offscreen, released-launcher game): dispenser filled arrow x11 + snowball x5 (contents parsed exact before, nine-slot saved read), sneak-click held with interact reply ok:true verified first captures exactly the merged contents (parsed component arrow x11 + snowball x5 Whitelist exact, title `Mode: Whitelist (2 entries)`, capture line exact), dispenser contents unchanged exact after, plain use reopens the exact read view; screenshot read and matching; SELFTEST_S11 EXIT:1 |
+| `filter_module` capture from a dropper | **not ported (gated row)** — same nine-slot shape by vanilla design, deferred by the dispenser-only scope; routing stays AddBlock until its own gate |
+| `filter_module` capture from other inventories (modded containers) | **not ported (gated rows)** — routing lands chest, barrel, shulker family, hopper and dispenser only |
+| `filter_module` GUI (toggles, entry add/remove/expand, tag branch), chest/barrel/shulker/hopper captures, sneak-click-a-block entry | **tested** — R/V/W/X/T/S/U/Y/M/Z/AA/AB/Q same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.21
+
+Adds Filter Module capture from a dispenser at Horizon 7ec3f5b. A
+sneak right-click with the module held on a dispenser now captures
+its contents exactly like a chest, proven in game (parsed component
+reads the filled arrow and snowball entries merged with the
+Whitelist mode, capture line and read-back title exact, dispenser
+contents unchanged). The dropper and other inventory blocks stay on
+the add-the-block route until their own gate lands them. The three
+standing blocked rows were re-measured at 7ec3f5b and stand.
+Version 0.2.21; 67 tests green.
+
+### Next slice
+
+**Filter Module capture from a dropper (next inventory row)** — gate
+first: upstream any-inventory capture (`FilterModuleItem.java:62-82`),
+the dropper's nine-slot saved `Items` shape at this pin (same
+container family as the dispenser, measured), and Capture-vs-AddBlock
+routing for `minecraft:dropper` — or `blocked(symbol)` if no surface
+names it. It fits the same machines tier as the next action on the
+existing Filter Part. The in-game assertion: place and fill a
+dropper with a known mix parsed exact, sneak-click with the module
+held (interact reply ok:true verified first) and parse the held
+module — component reads exactly the merged dropper contents
+Whitelist, title count exact, capture line exact, dropper contents
+unchanged; plain click reopens the read view exact; phases
+M/Q/R/S/T/U/V/W/X/Y/Z/AA/AB/AC unchanged exact in the same run
+(offscreen screenshot read-opened, screens inside the one default
+leg); SELFTEST_S12 inverts the capture and fails naming the observed
+entry. Re-measure `blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and
 `blocked(no-open-book-handle)` at the then-pin before other work.

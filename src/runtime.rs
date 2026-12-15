@@ -390,6 +390,8 @@ pub enum FilterTarget {
     Shulker,
     /// A hopper inventory, captured exactly like the chest.
     Hopper,
+    /// A dispenser inventory, captured exactly like the chest.
+    Dispenser,
     /// Any other clicked block: upstream adds that block itself.
     Block,
     /// No block under the click: nothing can be captured or added.
@@ -397,9 +399,9 @@ pub enum FilterTarget {
 }
 
 /// The target one clicked block id names: the capture inventories this
-/// port lands (chest, barrel, the shulker box family, hopper), any
-/// other block, or air. Other inventory blocks stay `Block` until
-/// their own gate lands them.
+/// port lands (chest, barrel, the shulker box family, hopper,
+/// dispenser), any other block, or air. Other inventory blocks stay
+/// `Block` until their own gate lands them.
 #[must_use]
 pub fn filter_target(block_id: &str) -> FilterTarget {
     match block_id {
@@ -407,6 +409,7 @@ pub fn filter_target(block_id: &str) -> FilterTarget {
         "minecraft:barrel" => FilterTarget::Barrel,
         "minecraft:shulker_box" => FilterTarget::Shulker,
         "minecraft:hopper" => FilterTarget::Hopper,
+        "minecraft:dispenser" => FilterTarget::Dispenser,
         "minecraft:air" => FilterTarget::Air,
         _ if block_id.ends_with("_shulker_box") => FilterTarget::Shulker,
         _ => FilterTarget::Block,
@@ -439,7 +442,8 @@ pub const fn filter_action(sneaking: bool, target: FilterTarget) -> FilterAction
             FilterTarget::Chest
             | FilterTarget::Barrel
             | FilterTarget::Shulker
-            | FilterTarget::Hopper,
+            | FilterTarget::Hopper
+            | FilterTarget::Dispenser,
         ) => FilterAction::Capture,
         (true, FilterTarget::Block) => FilterAction::AddBlock,
         _ => FilterAction::NoEffect,
@@ -1189,6 +1193,27 @@ mod tests {
         );
         assert_eq!(
             filter_action(false, FilterTarget::Hopper),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn a_dispenser_is_a_capture_target() {
+        // Upstream FilterModuleItem.useOn: any inventory block entity
+        // captures, the nine-slot dispenser included. The dropper
+        // stays a gated row this slice (still AddBlock), and only a
+        // sneak click captures.
+        assert_eq!(
+            filter_target("minecraft:dispenser"),
+            FilterTarget::Dispenser
+        );
+        assert_eq!(filter_target("minecraft:dropper"), FilterTarget::Block);
+        assert_eq!(
+            filter_action(true, FilterTarget::Dispenser),
+            FilterAction::Capture
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::Dispenser),
             FilterAction::NoEffect
         );
     }
