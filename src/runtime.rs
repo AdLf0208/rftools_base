@@ -588,6 +588,43 @@ pub fn add_filter_tags(data: &FilterData, tags: &[String]) -> Option<FilterData>
     added.then_some(merged)
 }
 
+/// Expand one entry to its item's tags (upstream
+/// `GuiFilterModule.expandToTags`: the selected stack entry is
+/// replaced by the item's tags, appended deduped; a stack in no tag
+/// keeps its entry — upstream returns before removing — and a tag
+/// entry cannot expand). Mode and every flag are preserved; an
+/// out-of-range index (empty display slot, fresh module) returns
+/// `None`.
+#[must_use]
+pub fn expand_filter_entry(data: &FilterData, index: usize, tags: &[String]) -> Option<FilterData> {
+    let (entry_id, _) = data.entries.get(index)?;
+    if entry_id.starts_with('#') {
+        return None;
+    }
+    if tags.iter().all(|tag| tag.is_empty()) {
+        return None;
+    }
+    let fresh_tags: Vec<String> = tags
+        .iter()
+        .filter(|tag| {
+            !tag.is_empty() && !data.entries.iter().any(|(id, _)| *id == format!("#{tag}"))
+        })
+        .cloned()
+        .collect();
+    let mut expanded = data.clone();
+    expanded.entries.remove(index);
+    for tag in fresh_tags {
+        let entry_id = format!("#{tag}");
+        if expanded.entries.len() >= FILTER_MENU_SLOTS
+            || expanded.entries.iter().any(|(id, _)| *id == entry_id)
+        {
+            continue;
+        }
+        expanded.entries.push((entry_id, 1));
+    }
+    Some(expanded)
+}
+
 /// What a Filter Module item carries: its mode and its captured entries
 /// (jar `FilterModuleData`, reduced to the id set this slice captures).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1559,6 +1596,98 @@ mod tests {
         let tagged =
             add_filter_tags(&on, &["minecraft:trim_materials".to_owned()]).expect("tag adds");
         assert!(tagged.mod_match);
+    }
+
+    #[test]
+    fn a_sneak_entry_click_expands_the_entry_to_its_tags() {
+        // Upstream GuiFilterModule.java:131-149 expandToTags: the
+        // selected stack entry is replaced by its item's tags
+        // (deduped, appended), flags and mode preserved.
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("minecraft:emerald".to_owned(), 5),
+                ("#minecraft:trim_materials".to_owned(), 1),
+            ],
+        );
+        let expanded = expand_filter_entry(
+            &captured,
+            0,
+            &[
+                "minecraft:beacon_payment_items".to_owned(),
+                "minecraft:diamond_tool_materials".to_owned(),
+                "minecraft:repairs_diamond_armor".to_owned(),
+                "minecraft:trim_materials".to_owned(),
+            ],
+        )
+        .expect("the diamond entry expands to its tags");
+        assert_eq!(
+            expanded.entries,
+            vec![
+                ("minecraft:emerald".to_owned(), 5),
+                ("#minecraft:trim_materials".to_owned(), 1),
+                ("#minecraft:beacon_payment_items".to_owned(), 1),
+                ("#minecraft:diamond_tool_materials".to_owned(), 1),
+                ("#minecraft:repairs_diamond_armor".to_owned(), 1),
+            ]
+        );
+        assert_eq!(expanded.title(), "Mode: Whitelist (5 entries)");
+        assert_eq!(expanded.mode, captured.mode);
+        // Every flag rides through the expansion.
+        let flagged = toggle_mod_match(
+            &toggle_components_match(&toggle_damage_ignore(&captured).expect("damage on"))
+                .expect("components on"),
+        )
+        .expect("mod on");
+        let expanded_flagged =
+            expand_filter_entry(&flagged, 0, &["minecraft:beacon_payment_items".to_owned()])
+                .expect("a flagged entry still expands");
+        assert!(
+            expanded_flagged.damage && expanded_flagged.components && expanded_flagged.mod_match
+        );
+        // Duplicate tags in one read append once.
+        let deduped = expand_filter_entry(
+            &captured,
+            1,
+            &["minecraft:planks".to_owned(), "minecraft:planks".to_owned()],
+        )
+        .expect("the emerald entry expands");
+        assert_eq!(
+            deduped
+                .entries
+                .iter()
+                .filter(|(id, _)| id == "#minecraft:planks")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn an_expand_click_that_changes_nothing_writes_nothing() {
+        // Upstream early returns: a tag entry cannot expand
+        // (canExpand), an item in no tag keeps its entry, and an
+        // empty display slot (fresh module) has nothing to expand.
+        let captured = FilterData::new(
+            FilterMode::Whitelist,
+            vec![
+                ("minecraft:diamond".to_owned(), 5),
+                ("#minecraft:trim_materials".to_owned(), 1),
+            ],
+        );
+        assert_eq!(
+            expand_filter_entry(&captured, 1, &["minecraft:planks".to_owned()]),
+            None
+        );
+        assert_eq!(expand_filter_entry(&captured, 0, &[]), None);
+        assert_eq!(
+            expand_filter_entry(&captured, 2, &["minecraft:planks".to_owned()]),
+            None
+        );
+        assert_eq!(
+            expand_filter_entry(&FilterData::default(), 0, &["minecraft:planks".to_owned()]),
+            None
+        );
     }
 
     #[test]

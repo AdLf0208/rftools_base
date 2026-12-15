@@ -32,8 +32,8 @@ use runtime::{
     FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FILTER_MOD_SLOT, FILTER_MODE_SLOT, FilterAction,
     FilterData, FilterEntry, FilterMode, FilterTarget, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT,
     Machine, MachineSnapshot, WrenchMode, add_filter_entry, add_filter_stack, add_filter_tags,
-    card_store, pickup_applies, remove_filter_entry, toggle_components_match, toggle_damage_ignore,
-    toggle_filter_mode, toggle_mod_match, wrench_toggle,
+    card_store, expand_filter_entry, pickup_applies, remove_filter_entry, toggle_components_match,
+    toggle_damage_ignore, toggle_filter_mode, toggle_mod_match, wrench_toggle,
 };
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
@@ -850,13 +850,53 @@ fn filter_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
             (toggled, line.to_owned())
         }
         MenuSlotBacking::Native(index) => {
-            let Some(removed_id) = data.entries.get(index).map(|(id, _)| id.clone()) else {
+            let Some(entry_id) = data.entries.get(index).map(|(id, _)| id.clone()) else {
                 return;
             };
-            let Some(edited) = remove_filter_entry(&data, index) else {
-                return;
-            };
-            (edited, format!("Filter entry removed: {removed_id}"))
+            if player.is_secondary_use_active(&*host).unwrap_or(false) || event.mode == 1 {
+                // Sneak branch on an entry slot (upstream Expand):
+                // replace the stack entry by its item's tags.
+                if entry_id.starts_with('#') {
+                    return;
+                }
+                let Some(key) = Identifier::parse(&entry_id)
+                    .ok()
+                    .and_then(|id| host.item_key(&id))
+                else {
+                    return;
+                };
+                let tags_service = host.tags();
+                let Some(tag_keys) = tags_service.item_tags(key) else {
+                    return;
+                };
+                let tag_names: Vec<String> = tag_keys
+                    .iter()
+                    .filter_map(|key| tags_service.name(*key))
+                    .map(|id| id.to_string())
+                    .collect();
+                let Some(edited) = expand_filter_entry(&data, index, &tag_names) else {
+                    return;
+                };
+                let added_tags: Vec<String> = edited
+                    .entries
+                    .iter()
+                    .filter(|(id, _)| id.starts_with('#'))
+                    .filter(|(id, _)| !data.entries.iter().any(|(seen, _)| *seen == *id))
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                (
+                    edited,
+                    format!(
+                        "Filter entry expanded: {entry_id} -> {}",
+                        added_tags.join(", ")
+                    ),
+                )
+            } else {
+                let Some(edited) = remove_filter_entry(&data, index) else {
+                    return;
+                };
+                (edited, format!("Filter entry removed: {entry_id}"))
+            }
         }
         MenuSlotBacking::Player(at) => {
             if at > 35 || at == usize::try_from(bound_slot).unwrap_or(usize::MAX) {

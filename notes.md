@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.16**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.17**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -2759,5 +2759,130 @@ tag-entry expands inert exact; phases M/Q/R/S/T/U/V/W/X unchanged
 exact in the same run (offscreen screenshot read-opened);
 SELFTEST_S7 inverts the expansion and fails naming the observed
 entry. Re-measure `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module GUI expand-to-tags (2026-12-15, 0.2.17)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/expandtotags-gate/gate.log`,
+logged before any code, with the collision analysis explicit): all
+three standing rows re-measured at `7ec3f5b` and stand —
+`blocked(no-neighbour-energy-read)`,
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: Expand button at `GuiFilterModule.java:76`;
+`expandToTags` at 131-149 (selected stack entry replaced by its
+item's tags via `TagTools.getTags`, early return before removal when
+the item has no tags); `canExpand` at 180-182 (selection is a stack
+entry, not a tag entry); `addTag` is a set add
+(`FilterModuleInventory.java:74-76`). Collision analysis against the
+landed routes: the expand route is a sneak (shift) click on an entry
+display slot — the same modifier condition as the phase-U tag branch
+(secondary-use-active or QUICK_MOVE mode 1) — inside the generic
+Native arm, after the toggle slots 23-26. It cannot collide with
+remove (plain clicks, mode 0, still remove exactly as phase S), with
+the player-slot add/tag routes (disjoint Player backing), or with
+menu movement (native menus restore menu and cursor untouched,
+measured phases T/U). Tag read for the entry item via
+`Tags::item_tags` plus `Tags::name`, present and proven. Forms
+stated: title counts entries as today; expand line
+`Filter entry expanded: <id> -> <#tag>[, …]` listing only tags
+actually appended in append (alphabetical `Tags::item_tags`) order;
+diamond's tags measured from the prepared resources (beacon
+payment, diamond tool materials, repairs diamond armor, trim
+materials — the last already present in the leg, so three append).
+
+### Ladder (pin `7ec3f5b`; forwarded first per step, e2e offscreen)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/expandtotags-gate/`
+(gate: `gate.log`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`expand_filter_entry` missing) |
+| test | forwarded | **63 passed**, 0 failed (61 baseline + 2 expand tests, incl. dedup and all-flag preservation) |
+| clippy | forwarded (`lint` step) | exit 0, 0 warnings |
+| fmt | forwarded `--check` (diffs applied by hand, re-checked) | `FMT_OK` |
+| build x2 | forwarded, stale lock deleted first | **92,623 B**, SHA-256 `b1ff3e35184dde7cc1d6372c52d4ff423c37c2468d5b3ae6d1e6ab22e5075f61`, byte-identical (`CMP_IDENTICAL`), 96 entries, no packed Cargo.lock |
+| check + fits | forwarded, SDK base = `7ec3f5b` channel | `rftoolsbase 0.2.17 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (63 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **failed** exit 7 (no far-side nightly/MC) → **released launcher 0.2.110 local** (repinned primary; pin-built override NOT needed, no refusal logged) | `native-7ec3f5b-f9c74bc4f6fc`, rftoolsbase 0.2.17 only, exit 0 |
+| e2e (offscreen) | forwarded **failed** EXIT:127 (far-side path) → scoped-local step=e2e only, released-launcher game | A-Y **PASS**, `EXIT:0` |
+| e2e SELFTEST_S7 | scoped-local, released-launcher game | **FAIL** at Y naming the observed expanded entry, `EXIT:1` |
+
+### In-game transcript (quoted from `e2e-final.log`, same run as A-X)
+
+```
+== Y fresh control: a sneak click on an empty entry slot of a fresh module stores nothing ==
+  fresh filter entry after the sneak entry click (parsed): [{"count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  fresh view title after the sneak entry click (parsed): 'Mode: Whitelist (0 entries)'
+== Y: filter GUI expand-to-tags (sneak-click diamond entry replaces it by its tags) ==
+  filter entry after the expand (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:1,id:\"#minecraft:trim_materials\"},{count:4,id:\"minecraft:redstone\"},{count:5,id:\"minecraft:emerald\"},{count:1,id:\"#minecraft:beacon_payment_items\"},{count:1,id:\"#minecraft:diamond_tool_materials\"},{count:1,id:\"#minecraft:repairs_diamond_armor\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+  view title after the expand (parsed): 'Mode: Whitelist (6 entries)'
+  parsed expand line: 'Filter entry expanded: minecraft:diamond -> #minecraft:beacon_payment_items, #minecraft:diamond_tool_materials, #minecraft:repairs_diamond_armor'
+== Y plain differential: a plain click on the same slot still removes as in S ==
+  filter entry after the plain click (parsed): [first entry (#trim) removed exact, rest unchanged]
+  parsed plain remove line: 'Filter entry removed: #minecraft:trim_materials'
+  filter entry after the tag-entry expand click (parsed): [unchanged exact]
+  expand done: sneak click replaced diamond by its deduped tags exact (component, title, line exact), plain click still removes as in S, tag-entry and fresh expands inert exact
+PASS: …
+EXIT:0
+```
+
+Vision (offscreen leg, mandatory read): `rftoolsbase-filter-expand-screen.png`
+(copied into the evidence folder) was opened and read — the view
+titled `Mode: Whitelist (6 entries)` with the diamond gone (first
+slot blank for the tag entry, redstone and emerald rendered) and the
+expand line listing the three appended tags in chat, matching the
+parsed assertions in the same run.
+
+SELFTEST_S7=1 (harness exact form; earlier SELFTEST flips all fail
+before Y): `FAIL: SELFTEST: the GUI expand click replaced
+minecraft:diamond by its tags in the held module, so the assertion
+is alive (observed …)` + `EXIT:1` (`e2e-selftest-s7.log`).
+
+### Coverage at this pin (0.2.17)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` GUI expand-to-tags | **tested** — Y same run (offscreen, released-launcher game): fresh-module sneak entry click inert exact; sneak-click on the diamond entry replaces it by its deduped tags (parsed component exact: diamond gone, `#minecraft:trim_materials` already present kept once, beacon/diamond-tool/repairs tags appended in API order, mode and all flags unchanged, title `Mode: Whitelist (6 entries)`, expand line exact); plain click on the same slot still removes exactly as phase S; sneak-click on a tag entry inert exact; screenshot read and matching; SELFTEST_S7 EXIT:1 |
+| `filter_module` GUI toggles (mode/damage/components/mod), entry add/remove, tag branch, capture, sneak-click-a-block entry | **tested** — R/V/W/X/T/S/U/M/Q same run, unchanged exact |
+| `filter_module` GUI add-tags window, non-chest inventory captures | **not ported** — expand lands the last entry-editing route; add-tags window and non-chest captures remain |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.17
+
+Adds the Filter Module GUI expand-to-tags branch at Horizon 7ec3f5b.
+A sneak-click on an entry display slot replaces that stack entry by
+its item tags, proven in game on the captured diamond entry (parsed
+component loses the diamond entry and gains its three not-yet-present
+tags as hash entries with the mode and all flags unchanged, view
+title naming six entries, expand line exact), while a plain click on
+the same slot still removes as before and expanding a tag entry or a
+fresh module slot stores nothing. The three standing blocked rows
+were re-measured at 7ec3f5b and stand. Version 0.2.17; 63 tests green.
+
+### Next slice
+
+**Filter Module capture from non-chest inventories (barrel first)** —
+the remaining capture row: phase M captures a chest only
+(`FilterTarget::Chest` is the `minecraft:chest` block id today).
+Gate first: upstream capture semantics for inventory blocks
+(patchouli `tools/filtermodule`: sneak right-click on an inventory
+adds all its contents), the pin surface that names a clicked block
+entity inventory (saved `Items` read already proven for chests;
+barrel/shulker/generic container classification), and which block
+ids route Capture versus AddBlock versus `blocked(symbol)`. It fits
+the same machines tier as the next action on the existing Filter
+Part. The in-game assertion: fill a placed barrel with a known
+stack mix, sneak-click it with the module held, and parse the held
+module — component reads exactly the barrel contents merged,
+Whitelist, title count exact, barrel contents unchanged; a plain
+click reopens the read view exact; phases M/Q/R/S/T/U/V/W/X/Y
+unchanged exact in the same run (offscreen screenshot read-opened);
+SELFTEST_S8 inverts the capture and fails naming the observed entry.
+Re-measure `blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and
 `blocked(no-open-book-handle)` at the then-pin before other work.
