@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.19**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.20**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -3103,6 +3103,123 @@ click reopens the read view exact; phases
 M/Q/R/S/T/U/V/W/X/Y/Z/AA unchanged exact in the same run (offscreen
 screenshot read-opened); SELFTEST_S10 inverts the capture and fails
 naming the observed entry. Re-measure
+`blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module capture from a hopper (2026-12-15, 0.2.20)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/hoppercapture-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`,
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `FilterModuleItem.java:62-82` captures any inventory block
+entity, hopper included (`InventoryTools.isInventory`); patchouli
+`tools/filtermodule` states the same inventory rule. Routing table
+now: chest, barrel, shulker family and hopper capture; air nothing;
+everything else (dispenser, dropper, modded inventories) still adds
+itself, gated rows only. Snapshot stability gated explicitly: the
+hopper saves the same five-slot `Items` list the landed read
+consumes, but it ticks items through — with nothing feeding from
+above or below no item can move, so the nothing-feeding placement
+the leg proves is stable (contents parsed exact before the capture
+and read back unchanged after); a feeding hopper's snapshot is the
+same live read upstream performs. Aim discipline from the shulker
+lesson: the sneak interact reply is quoted and must report ok:true
+before any capture assertion; held key-shift from the side fails
+visibility on the hopper funnel (round-1/2 replies in the gate
+evidence), so the leg drives `interact --sneak` from standing aim.
+
+### Ladder (pin `7ec3f5b`; forwarded first per step, e2e offscreen)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/hoppercapture-gate/`
+(gate: `gate.log`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`FilterTarget::Hopper` missing) |
+| test | forwarded | **66 passed**, 0 failed (65 baseline + 1 hopper routing test) |
+| clippy | forwarded (`lint` step) | exit 0, 0 warnings |
+| fmt | forwarded `--check` (diffs applied by hand, re-checked) | `FMT_OK` |
+| build x2 | forwarded, stale lock deleted first | **93,264 B**, SHA-256 `a56dc00f7c22427c396737194f6afc6a98b84f61cfb98aef44bf24069844f815`, byte-identical (`CMP_IDENTICAL`), 96 entries, no packed Cargo.lock |
+| check + fits | forwarded, SDK base = `7ec3f5b` channel | `rftoolsbase 0.2.20 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (66 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **failed** exit 7 (no far-side nightly/MC) → **released launcher 0.2.110 local** (repinned primary; pin-built override NOT needed) | `native-7ec3f5b-002e2ac851ce`, rftoolsbase 0.2.20 only, exit 0 |
+| e2e rounds 1-2 (offscreen) | scoped-local, released-launcher game | **FAIL** at AB sneak interact (held key-shift eye ray blocked by the stone below the funnel; up face blocked the same way) — kept as `e2e-round1.log` / `e2e-round2.log` |
+| e2e round 3 (offscreen) | scoped-local | **FAIL** at Z barrel read-back (screen-sync race under load, empty parse) — kept as `e2e-round3.log`; read hardened with a bounded retry, assertion unchanged |
+| e2e round 4 (offscreen) | forwarded **failed** EXIT:127 (far-side path) → scoped-local step=e2e only | A-AB **PASS**, `EXIT:0` (`--sneak` west interact ok:true, reply quoted) |
+| e2e SELFTEST_S10 | scoped-local, released-launcher game | first run flaked at AA aim race; rerun (bounded interact retries added, assertions unchanged) **FAIL** at AB naming the observed captured entry, `EXIT:1` |
+
+### In-game transcript (quoted from `e2e-final.log`, same run as A-AA)
+
+```
+== AB: sneak-click a filled hopper (nothing feeding) captures its merged contents ==
+  hopper contents before capture (parsed): [{"slot":300,"item":"minecraft:gold_nugget","count":9},{"slot":301,"item":"minecraft:flint","count":3}]
+  hopper sneak interact (--sneak west) reply: {"block":{"block":"minecraft:hopper",...},"ok":true,"screen":"container"}
+  filter entry after the hopper capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:9,id:\"minecraft:gold_nugget\"},{count:3,id:\"minecraft:flint\"}],mode:\"Whitelist\"}}","count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":8}]
+  parsed capture title: 'Mode: Whitelist (2 entries)' slots: [{"slot":300,"item":"minecraft:gold_nugget","count":1},{"slot":301,"item":"minecraft:flint","count":1}]
+  parsed capture line: 'Filter captured Mode: Whitelist: minecraft:gold_nugget x9, minecraft:flint x3'
+  hopper contents after capture (parsed): [gold_nugget x9, flint x3 unchanged exact]
+  parsed read-back title: 'Mode: Whitelist (2 entries)' slots: [gold_nugget, flint]
+  hopper done: sneak capture wrote exactly the merged hopper contents (component, title, line exact), hopper unchanged exact (stable snapshot), plain read-back exact
+PASS: …
+EXIT:0
+```
+
+Vision (offscreen leg, mandatory read): `rftoolsbase-filter-hopper-screen.png`
+(copied into the evidence folder) was opened and read — the capture
+view titled `Mode: Whitelist (2 entries)` with a gold nugget and a
+flint in its first slots and the capture line in chat, matching the
+parsed assertions in the same run.
+
+SELFTEST_S10=1 (harness exact form; earlier SELFTEST flips all fail
+before AB): `FAIL: SELFTEST: the sneak hopper click captured
+gold_nugget x9 + flint x3 into the held module, so the assertion is
+alive (observed …)` + `EXIT:1` (`e2e-selftest-s10.log`).
+
+### Coverage at this pin (0.2.20)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` capture from a hopper | **tested** — AB same run (offscreen, released-launcher game): hopper with nothing feeding filled gold_nugget x9 + flint x3 (contents parsed exact before), sneak-click (`--sneak` west, reply ok:true quoted) with module held captures exactly the merged contents (parsed component gold_nugget x9 + flint x3 Whitelist exact, title `Mode: Whitelist (2 entries)`, capture line exact), hopper contents unchanged exact after (stable snapshot measured), plain use reopens the exact read view; screenshot read and matching; SELFTEST_S10 EXIT:1 |
+| `filter_module` capture from other inventories (dispenser, dropper, modded containers) | **not ported (gated rows)** — routing lands chest, barrel, shulker family and hopper only |
+| `filter_module` GUI (toggles, entry add/remove/expand, tag branch), chest/barrel/shulker captures, sneak-click-a-block entry | **tested** — R/V/W/X/T/S/U/Y/M/Z/AA/Q same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.20
+
+Adds Filter Module capture from a hopper at Horizon 7ec3f5b. A sneak
+right-click with the module held on a hopper now captures its
+contents exactly like a chest, proven in game on a
+nothing-feeding hopper (parsed component reads the filled gold
+nugget and flint entries merged with the Whitelist mode, capture
+line and read-back title exact, hopper contents unchanged — the
+snapshot is stable while nothing feeds it). Other inventory blocks
+stay on the add-the-block route until their own gate lands them.
+The three standing blocked rows were re-measured at 7ec3f5b and
+stand. Version 0.2.20; 66 tests green.
+
+### Next slice
+
+**Filter Module capture from a dispenser (next inventory row)** —
+gate first: upstream any-inventory capture
+(`FilterModuleItem.java:62-82`), the dispenser block-entity saved
+`Items` shape at this pin (nine slots, same vanilla container list),
+and Capture-vs-AddBlock routing for `minecraft:dispenser` — or
+`blocked(symbol)` if no surface names it. It fits the same machines
+tier as the next action on the existing Filter Part. The in-game
+assertion: place and fill a dispenser with a known mix parsed exact,
+sneak-click with the module held and parse the held module —
+component reads exactly the merged dispenser contents Whitelist,
+title count exact, capture line exact, dispenser contents unchanged;
+plain click reopens the read view exact; phases
+M/Q/R/S/T/U/V/W/X/Y/Z/AA/AB unchanged exact in the same run
+(offscreen screenshot read-opened, interact reply ok:true verified
+before the capture click); SELFTEST_S11 inverts the capture and
+fails naming the observed entry. Re-measure
 `blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and
 `blocked(no-open-book-handle)` at the then-pin before other work.
