@@ -29,8 +29,8 @@
 set -Eeuo pipefail
 export LC_ALL=C
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/rftoolsbase
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
 CTL=${CTL:-}
 GAME=${GAME:-}
 RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}

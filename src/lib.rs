@@ -13,36 +13,81 @@ pub mod runtime;
 
 use std::array;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use mod_api::{
-    self, BlockEntityPart, BlockEntityRef, BlockEntityTickEvent, BlockEntityTickReply,
-    BlockEntityTicksEvent, BlockPart, BlockUpdateFlags, ClientHost, Command, CommandArgumentValue,
-    CommandSource, ComponentTypesEvent, Compound, DimensionKey, Flow, Hand, Hooks, Host,
-    HostBlockStates, HostSide, HostTransaction, Identifier, InteractionResult, ItemPart, ItemPlace,
-    ItemStack, LevelRef, MenuClickedEvent, MenuClosedEvent, MenuReplace, MenuSlotBacking,
-    ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent, OnItemUseFirstEvent, PlayerRef,
-    RecipeInput, RegisterCommandsEvent, Registrar, RegistrationContext, RightClickBlockEvent,
-    RunModCommandEvent, Screen, ScreenDrawEvent, ScreenEvent, ServerHost, StationClosingEvent, Tag,
-    Text, TooltipEvent, UseItemEvent,
+    self, ActionOutcome, BlockClick, BlockEntityDrawContext, BlockEntityPart, BlockEntityRef,
+    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent,
+    BlockEntityUpdateTagEvent, BlockHit, BlockPart, BlockUpdateFlags, CanPlaceItemEvent,
+    ClientHost, Command, CommandArgumentValue, CommandSource, ComponentTypesEvent, Compound,
+    Config, ConfigKind, ConfigLoadingEvent, ConfigPath, ConfigReloadingEvent, ConfigUnloadingEvent,
+    DimensionKey, Direction, ENERGY, Flow, Hand, Hooks, Host, HostBlockStates, HostSide,
+    HostTransaction, Identifier, InteractionResult, ItemKey, ItemPart, ItemPlace, ItemStack,
+    LevelRef, MenuClickedEvent, MenuClosedEvent, MenuContainer, MenuPart, MenuReplace,
+    MenuSlotBacking, MenuSlotRulesEvent, ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent,
+    OnItemUseFirstEvent, PlayerAction, PlayerActionSetup, PlayerRef, RecipeInput,
+    RegisterCommandsEvent, RegisterConfigsEvent, Registrar, RegistrationContext,
+    RightClickBlockEvent, RunModCommandEvent, Screen, ScreenDrawEvent, ScreenEvent, ServerHost,
+    StationClosingEvent, Tag, Text, TooltipEvent, UseItemEvent, UseWithoutItemEvent,
 };
 
 use runtime::{
-    CAPACITY, CARD_GRID_CELLS, CraftingCardData, FILTER_COMPONENTS_SLOT, FILTER_DAMAGE_SLOT,
-    FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FILTER_MOD_SLOT, FILTER_MODE_SLOT, FilterAction,
-    FilterData, FilterEntry, FilterMode, INFUSING_TICKS, MAX_INFUSE, MAX_INSERT, Machine,
-    MachineSnapshot, WrenchMode, add_filter_entry, add_filter_stack, add_filter_tags, card_store,
-    expand_filter_entry, pickup_applies, remove_filter_entry, toggle_components_match,
-    toggle_damage_ignore, toggle_filter_mode, toggle_mod_match, wrench_toggle,
+    CAPACITY, CARD_GRID_CELLS, CraftingCardData, DEFAULT_CONFIG_TEXT, FILTER_COMPONENTS_SLOT,
+    FILTER_DAMAGE_SLOT, FILTER_MENU_ROWS, FILTER_MENU_SLOTS, FILTER_MOD_SLOT, FILTER_MODE_SLOT,
+    FilterAction, FilterData, FilterEntry, FilterMode, ForwardedUse, INFUSING_TICKS, InfuserConfig,
+    MAX_INSERT, Machine, MachineSnapshot, ScreenMode, ScreenPower, SlotContent, WrenchMode,
+    add_filter_entry, add_filter_stack, add_filter_tags, card_store, config_set, config_text,
+    expand_filter_entry, parse_config, pickup_applies, remove_filter_entry, slot_admission,
+    slot_stack_limit, toggle_components_match, toggle_damage_ignore, toggle_filter_mode,
+    toggle_mod_match, wrench_toggle,
 };
+
+/// The mod's own id: its resource namespace and the name its config file is
+/// registered under.
+const MOD_ID: &str = "rftoolsbase";
+
+/// The config file's name in `config/`: what `Config::new` derives for the
+/// `Server` kind (`<mod id>-server.toml`), named once for the registration and
+/// the `/rftoolsbase config set` write.
+const CONFIG_FILE: &str = "rftoolsbase-server.toml";
+
+/// The loaded `[infuser]` config, shared by the tick, the commands and the
+/// readouts: `config_loading`/`config_reloading` replace it and
+/// `config_unloading` restores the defaults (a Server config is per world).
+static INFUSER_CONFIG: Mutex<InfuserConfig> = Mutex::new(InfuserConfig::DEFAULT);
+
+/// The loaded config, or the upstream defaults before it loads.
+fn config() -> InfuserConfig {
+    *INFUSER_CONFIG
+        .lock()
+        .expect("the infuser config lock is held for one read")
+}
+
+/// Replace the loaded config (its file was read, changed or dropped).
+fn set_config(config: InfuserConfig) {
+    *INFUSER_CONFIG
+        .lock()
+        .expect("the infuser config lock is held for one write") = config;
+}
 
 /// The machine block and its item (`MachineInfuserModule.MACHINE_INFUSER`).
 const MACHINE_INFUSER: &str = "rftoolsbase:machine_infuser";
 /// The block entity type this mod declares for the machine, in its own namespace. It is the
 /// same string as the block id because the machine is the family's only block entity.
 const MACHINE_TYPE: &str = "machine_infuser";
+/// The information screen block and its item (`InformationScreenModule.INFORMATION_SCREEN`).
+const INFORMATION_SCREEN: &str = "rftoolsbase:information_screen";
+/// The block entity type the screen declares, in its own namespace.
+const SCREEN_TYPE: &str = "information_screen";
+/// The screen's saved readout: whether an energy handler answered the neighbour read, its
+/// amount and capacity, and the display mode's name (`power` text or `graph` bar).
+const KEY_POWERED: &str = "powered";
+const KEY_CAPACITY: &str = "capacity";
+const KEY_MODE: &str = "mode";
 /// The item tag `MachineInfuserTileEntity.isShard` tests (`VariousModule.SHARDS`).
 const SHARD_TAG: &str = "rftoolsbase:shards";
+/// The item the shard tag holds, remembered for the host-free `can_place_item` rule.
+const DIMENSIONAL_SHARD: &str = "rftoolsbase:dimensionalshard";
 /// mcjtylib's `mcjtylib:infusable` component in the pin's own form.
 const COMPONENT_INFUSED: &str = "rftoolsbase:infused";
 /// The component a sneak pickup's saved machine state travels in (upstream's
@@ -66,6 +111,9 @@ const KEY_INFUSED: &str = "infused";
 const TOOLTIP_YELLOW: u32 = 0xFFFF_FF55;
 /// The screen's text colour, the same grey the retired port drew.
 const SCREEN_GREY: u32 = 0xFF40_4040;
+/// The information screen's text colour, full bright gold (the jar's
+/// `message.rftoolsbase.information_screen.gold` line).
+const SCREEN_GOLD: u32 = 0xFFFF_AA00;
 /// The Smart Wrench item (`SmartWrenchItem`, `MODE_WRENCH`).
 const SMARTWRENCH: &str = "rftoolsbase:smartwrench";
 /// The select-mode Smart Wrench item (`SmartWrenchItem`, `MODE_SELECT`):
@@ -103,6 +151,14 @@ const WRENCH_SELECT_GOLD: &str = "Use as a block selector: sneak-right-click to 
 /// The machine's Part: its tick, its menu layout and its readouts.
 struct MachinePart;
 
+/// The information screen's Part: its server tick (the neighbour energy read and the client
+/// sync), the update tag clients merge, and the text/bar draw.
+struct ScreenPart;
+
+/// The information screen's click Part: the click it passes to the block behind it
+/// (upstream `InformationScreenBlock.useWithoutItem`).
+struct ScreenClickPart;
+
 /// The machine item's Part: its tooltip and the level a placed item seeds.
 struct MachineItem;
 
@@ -120,6 +176,18 @@ struct FilterItem;
 #[derive(Clone, Copy, Debug, Default)]
 struct CraftingCardItem;
 
+/// The machine menu's Part: its two slots' admission rules and stack limits
+/// (upstream `Slot.mayPlace` / `getMaxStackSize`).
+#[derive(Clone, Copy, Debug, Default)]
+struct MachineMenuPart;
+
+/// The shard item `rftoolsbase:shards` holds, remembered at registration for
+/// the host-free `can_place_item` rule (the menu rule reads the tag itself).
+static SHARD_KEY: OnceLock<ItemKey> = OnceLock::new();
+
+/// The machine item's key, for the same host-free rule.
+static MACHINE_KEY: OnceLock<ItemKey> = OnceLock::new();
+
 /// The item domain: two slots — a shard in 0, the machine in 1 — with every face reaching both
 /// and automation allowed to take the finished machine out of slot 1
 /// (`MachineInfuserTileEntity`'s `WorldlyContainer`).
@@ -134,7 +202,10 @@ fn container() -> ModContainer {
 }
 
 /// The energy domain (`GenericEnergyStorage(this, true, 60000, 600)`): 60,000 FE, 600 a call,
-/// inserts only on every face. The amount is the `energy` int in the saved compound.
+/// inserts only on every face. The amount is the `energy` int in the saved compound. The
+/// capability is declared at registration, before configs load, so its two numbers are the
+/// upstream defaults; a configured `infuserMaxRF`/`infuserRFPerTick` drives the port's own
+/// accounting and readouts instead (the config slice's recorded deviation).
 fn buffer() -> ModEnergyBuffer {
     ModEnergyBuffer {
         capacity: CAPACITY,
@@ -208,6 +279,82 @@ impl BlockEntityPart for MachinePart {
             );
         }
     }
+
+    /// Slot 0 takes only a shard and slot 1 only an infusable machine, on every
+    /// shared insertion path (hopper, dropper, `/loot insert`, the item capability;
+    /// upstream `MachineInfuserTileEntity.isItemValid`). The hook carries no Host,
+    /// so the shard test is the remembered item key, not the tag: a datapack-added
+    /// `rftoolsbase:shards` entry is not admitted here (the menu rule reads the tag).
+    fn can_place_item(&self, event: &mut CanPlaceItemEvent<'_>) -> Option<bool> {
+        let content = stack_content(None, event.stack);
+        slot_admission(event.slot as usize, content)
+    }
+}
+
+// A block entity Part is also the block's Part (the same type answers both), so the trait
+// bound needs an implementation; every `BlockPart` method has its default here.
+#[mod_api::horizon_part]
+impl BlockPart for ScreenPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for ScreenPart {
+    /// The screen ticks on the server: its neighbour read is what fills its display.
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    /// One server tick: read the facing-side neighbour's energy and sync what changed.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        information_tick(host, event);
+    }
+
+    /// What clients get of the screen: the readout keys, so a chunk sent or a
+    /// wrench sync carries the last read (the saved compound is the source).
+    fn block_entity_update_tag(
+        &self,
+        event: &mut BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        information_update_tag(event)
+    }
+
+    /// The client draw: the power text, or the bar and its percentage.
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        information_submit(host, event);
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for ScreenClickPart {
+    /// The screen has no use of its own: the click runs on the block behind its face, as
+    /// the player standing there would have clicked it (upstream
+    /// `InformationScreenBlock.useWithoutItem`).
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        forward_screen_click(host, event.click)
+    }
+}
+
+#[mod_api::horizon_part]
+impl MenuPart for MachineMenuPart {
+    /// The two machine slots' rules in `rftoolsbase:machine_infuser_menu`: slot 0
+    /// takes a shard, slot 1 one infusable machine; the player inventory keeps its own.
+    fn menu_slot_rules(&self, host: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
+        if event.menu != MENU || event.container != MenuContainer::Main {
+            return;
+        }
+        let slot = event.slot;
+        if slot == SHARD_SLOT {
+            event.may_place = is_shard(host, event.stack);
+        } else if slot == TARGET_SLOT {
+            event.may_place = is_infusable(host, event.stack);
+        }
+        if let Some(limit) = slot_stack_limit(slot) {
+            event.max_stack = event.max_stack.min(limit);
+        }
+    }
 }
 
 #[mod_api::horizon_part]
@@ -218,7 +365,7 @@ impl ItemPart for MachineItem {
         if level == 0 {
             return;
         }
-        let percent = level * 100 / MAX_INFUSE;
+        let percent = level * 100 / config().max_infuse.max(1);
         event.lines.push((
             Text::literal(format!("Infused: {percent}%")),
             TOOLTIP_YELLOW,
@@ -1122,6 +1269,7 @@ fn pickup_payload(saved: &Compound, items: Vec<Tag>) -> Compound {
 /// The three saved ints a payload carries, clamped to the machine's ranges.
 fn payload_snapshot(payload: &Compound) -> MachineSnapshot {
     MachineSnapshot::new(
+        config(),
         read_int(payload, KEY_ENERGY),
         read_int(payload, KEY_INFUSING),
         read_int(payload, KEY_INFUSED),
@@ -1189,6 +1337,7 @@ fn pickup_machine(
         return false;
     };
     let snapshot = MachineSnapshot::new(
+        config(),
         read_int(&saved, KEY_ENERGY),
         read_int(&saved, KEY_INFUSING),
         read_int(&saved, KEY_INFUSED),
@@ -1289,7 +1438,8 @@ fn wrench_block_click(
     }
     let level = player.level(&*host)?;
     let block = level.block(&*host, pos)?;
-    let is_machine = block.id(&*host) == MACHINE_INFUSER;
+    let block_id = block.id(&*host);
+    let is_machine = block_id == MACHINE_INFUSER;
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
     if mode == WrenchMode::Wrench {
         match runtime::wrench_action(sneaking, is_machine) {
@@ -1372,6 +1522,356 @@ fn selected_block_text(stack: &ItemStack) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// The information screen (`InformationScreenTileEntity` +
+// `DefaultPowerInformationScreenInfo`/`DefaultPowerInformationRenderer`)
+// ---------------------------------------------------------------------------
+
+/// The level being ticked: the one in place. A block-entity tick is told a position, not its
+/// level, and the block entity is out of the world while it ticks, so the level in place is
+/// the tick's own dimension - never the first level that happens to hold a block there.
+fn ticking_level(host: &dyn ServerHost) -> Option<LevelRef> {
+    host.levels()
+        .list_levels()
+        .into_iter()
+        .find(|level| level.in_place(host))
+}
+
+/// The horizontal direction a facing property names.
+fn horizontal_direction(facing: &str) -> Option<Direction> {
+    match facing {
+        "north" => Some(Direction::North),
+        "south" => Some(Direction::South),
+        "west" => Some(Direction::West),
+        "east" => Some(Direction::East),
+        _ => None,
+    }
+}
+
+/// The block's horizontal facing property, if it has one (the carried screen's four).
+fn facing_of(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<String> {
+    let state = level.block_state(host, pos)?;
+    let states = host.block_states();
+    state
+        .property(&states, "facing")
+        .ok()
+        .flatten()
+        .map(str::to_owned)
+}
+
+/// One server tick of the screen: read the block behind its face and keep that neighbour's
+/// energy amount, capacity and presence in the saved readout. The same values go to clients
+/// as one-shot update fields, and a change is synced: an idle screen writes nothing.
+fn information_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+    let pos = event.pos;
+    let Some(level) = ticking_level(&*host) else {
+        *event.reply = BlockEntityTickReply::Unchanged;
+        return;
+    };
+    // A click on a screen is used on the block behind it from here: the player's
+    // own click turn cannot hold a fake actor, this tick can.
+    run_pending_forward(host, level);
+    let Some(facing) = facing_of(&*host, level, pos) else {
+        *event.reply = BlockEntityTickReply::Unchanged;
+        return;
+    };
+    let Some(direction) = horizontal_direction(&facing) else {
+        *event.reply = BlockEntityTickReply::Unchanged;
+        return;
+    };
+    let Some(neighbour) = runtime::screen_neighbour(pos, &facing) else {
+        *event.reply = BlockEntityTickReply::Unchanged;
+        return;
+    };
+    let handler = level.capability(host, &ENERGY, neighbour, Some(direction.opposite()));
+    let power = handler.map(|handler| {
+        let energy = i32::try_from(handler.amount(host)).unwrap_or(i32::MAX);
+        let capacity = i32::try_from(handler.capacity(host)).unwrap_or(i32::MAX);
+        ScreenPower::new(energy, capacity)
+    });
+    let powered = if power.is_some() { 1 } else { 0 };
+    let energy = power.map_or(0, |power| power.energy);
+    let capacity = power.map_or(0, |power| power.capacity);
+    let changed = read_int(&event.entity.nbt, KEY_POWERED) != powered
+        || read_int(&event.entity.nbt, KEY_ENERGY) != energy
+        || read_int(&event.entity.nbt, KEY_CAPACITY) != capacity;
+    if !changed {
+        *event.reply = BlockEntityTickReply::Unchanged;
+        return;
+    }
+    write_int(&mut event.entity.nbt, KEY_POWERED, powered);
+    write_int(&mut event.entity.nbt, KEY_ENERGY, energy);
+    write_int(&mut event.entity.nbt, KEY_CAPACITY, capacity);
+    let mut fields = Compound::new();
+    write_int(&mut fields, KEY_POWERED, powered);
+    write_int(&mut fields, KEY_ENERGY, energy);
+    write_int(&mut fields, KEY_CAPACITY, capacity);
+    event.entity.set_client_update_fields(fields);
+    host.block_entity_sync(pos);
+}
+
+/// The update tag clients merge: the readout keys of the saved compound, so a chunk sent
+/// or a wrench sync carries the last read.
+fn information_update_tag(event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    let nbt = &event.entity.nbt;
+    let mut tag = Compound::new();
+    for name in [KEY_POWERED, KEY_ENERGY, KEY_CAPACITY, KEY_MODE] {
+        if let Some(value) = tag_field(nbt, name) {
+            tag.insert(name.into(), value.clone());
+        }
+    }
+    (!tag.is_empty()).then_some(tag)
+}
+
+/// The readout saved on the screen: the neighbour's energy when one answered, and the mode.
+fn screen_power_of(nbt: &Compound) -> Option<ScreenPower> {
+    if read_int(nbt, KEY_POWERED) == 0 {
+        return None;
+    }
+    Some(ScreenPower::new(
+        read_int(nbt, KEY_ENERGY),
+        read_int(nbt, KEY_CAPACITY),
+    ))
+}
+
+/// The saved display mode; a fresh screen (no key) is the power text.
+fn screen_mode_of(nbt: &Compound) -> ScreenMode {
+    match tag_field(nbt, KEY_MODE) {
+        Some(Tag::String(name)) => ScreenMode::from_name(&name.to_string_lossy()),
+        _ => ScreenMode::Power,
+    }
+}
+
+/// The client draw of the screen: the power text, or the bar and its percentage, on the
+/// panel's face for its horizontal facing.
+fn information_submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+    let states = host.block_states();
+    let Some(facing) = event.state.property(&states, "facing").ok().flatten() else {
+        return;
+    };
+    let Some((anchor, degrees)) = runtime::screen_anchor(facing) else {
+        return;
+    };
+    let mode = screen_mode_of(&event.entity.nbt);
+    let power = screen_power_of(&event.entity.nbt);
+    event.draw.push();
+    event.draw.translate(anchor);
+    if degrees != 0.0 {
+        event.draw.rotate_about([0.0, 1.0, 0.0], degrees, [0.0; 3]);
+    }
+    let text = runtime::screen_power_text(power);
+    match mode {
+        ScreenMode::Power => draw_screen_text(event.draw, &text, 1.0 / 64.0),
+        ScreenMode::Graph => {
+            draw_screen_bar(event.draw, power);
+            let percent = (runtime::screen_bar_fraction(power) * 100.0) as i32;
+            draw_screen_text(event.draw, &format!("{percent}%"), 1.0 / 24.0);
+        }
+    }
+    event.draw.pop();
+}
+
+/// The screen's text line, centred on the pose's origin, full bright with a black
+/// outline: an offscreen frame reads it without world light. `scale` is one font
+/// pixel in blocks (a sign's 1/64 is 8 pixels high).
+fn draw_screen_text(draw: &mut dyn BlockEntityDrawContext, line: &str, scale: f32) {
+    draw.push();
+    draw.scale([scale, -scale, scale]);
+    let text = Text::literal(line);
+    let width = draw.text_width(&text).unwrap_or(0.0);
+    let _ = draw.text(&text, [-width / 2.0, -4.0], SCREEN_GOLD, true, Some(0));
+    draw.pop();
+}
+
+/// The graphical mode's bar: a dark track with the stored share filled red, in the pose's
+/// x-y plane just in front of the screen face.
+fn draw_screen_bar(draw: &mut dyn BlockEntityDrawContext, power: Option<ScreenPower>) {
+    let fraction = runtime::screen_bar_fraction(power);
+    let half = 0.35;
+    let height = 0.08;
+    let z = 0.001;
+    let mut quad = |from: f32, to: f32, tint: u32| {
+        let corners = [
+            [from, height, z],
+            [from, -height, z],
+            [to, -height, z],
+            [to, height, z],
+        ];
+        let _ = draw.quad(
+            "block/white_concrete",
+            corners,
+            [0.0, 0.0, 16.0, 16.0],
+            tint,
+        );
+    };
+    quad(-half, half, 0x60_60_60);
+    if fraction > 0.0 {
+        quad(-half, -half + 2.0 * half * fraction, 0xFF_40_40);
+    }
+}
+
+/// The Smart Wrench's click on an information screen (`InformationScreenBlock`):
+/// flip the display mode in its saved data and sync it. Returns whether it toggled.
+fn toggle_screen_mode(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
+    let Some(entity) = host.block_entity(level, pos) else {
+        return false;
+    };
+    let Some(mut data) = entity.data(&*host) else {
+        return false;
+    };
+    let mode = screen_mode_of(&data).toggled();
+    data.insert(KEY_MODE.into(), Tag::String(mode.name().into()));
+    if entity.replace_data(&mut *host, data).is_err() {
+        return false;
+    }
+    host.block_entity_sync(pos);
+    true
+}
+
+/// The screen toggle from a block click: when the clicked block is the information
+/// screen, flip its mode. The player's own level is the one clicked in.
+fn toggle_screen_at(host: &mut dyn ServerHost, player_id: u128, pos: [i32; 3]) {
+    let Some(player) = host.player(player_id) else {
+        return;
+    };
+    let Some(level) = player.level(&*host) else {
+        return;
+    };
+    let Some(block) = level.block(&*host, pos) else {
+        return;
+    };
+    if block.id(&*host) != INFORMATION_SCREEN {
+        return;
+    }
+    toggle_screen_mode(host, level, pos);
+}
+
+/// The fake actor a forwarded screen click runs as: one fixed identity, found or created
+/// by UUID and removed after (the pin's own level-use actor does the same).
+const SCREEN_ACTOR_UUID: u128 = 0x5246_5442_5343_5245_454e_5f55_5345_0001;
+/// The actor's name: the pin refuses names outside the vanilla 16-character cap.
+const SCREEN_ACTOR_NAME: &str = "RFToolsScreen";
+
+/// A screen click waiting for the screen's next server tick.
+struct PendingForward {
+    /// The clicking player, for the menu the actor cannot open.
+    player: u128,
+    /// Where the click goes and the actor view it runs from.
+    forward: runtime::ScreenForward,
+    /// What the player held, or none for an empty hand.
+    stack: Option<ItemStack>,
+}
+
+/// The screen clicks waiting for a tick. `fake_player` refuses inside the
+/// player's own click turn (a guest turn is swapped in), but not inside a
+/// block entity tick - the context a machine runs `perform_action_scoped` in -
+/// so the click is queued there and runs one tick later.
+static PENDING_FORWARDS: Mutex<Vec<PendingForward>> = Mutex::new(Vec::new());
+
+/// Queue a click on the information screen for the block behind its face, as the player
+/// standing there would have clicked that block (upstream
+/// `InformationScreenBlock.useWithoutItem` re-points the hit at
+/// `pos.relative(orientation.getOpposite())`).
+///
+/// The pin has no "use this block as this player" call, and a fake actor cannot be made
+/// in the player's own click turn, so the click is answered as used here and the actual
+/// use runs on the next screen tick ([`run_pending_forward`]).
+fn forward_screen_click(
+    host: &mut dyn ServerHost,
+    click: &BlockClick<'_>,
+) -> Option<InteractionResult> {
+    let player = host.player(click.player)?;
+    let level = player.level(&*host)?;
+    let facing = facing_of(&*host, level, click.pos)?;
+    let forward = runtime::screen_forward(click.pos, &facing, click.hit.face)?;
+    PENDING_FORWARDS
+        .lock()
+        .expect("the pending screen clicks lock is held for one push")
+        .push(PendingForward {
+            player: click.player,
+            forward,
+            stack: click.stack.cloned(),
+        });
+    Some(InteractionResult::Success)
+}
+
+/// Run the oldest queued screen click, from a screen tick: one fake actor holding the
+/// player's stack (or an empty hand) uses the block behind the screen through the player
+/// path. A menu cannot open for a connectionless actor, so when that was the only effect,
+/// the behind block's own menu is opened for the player instead (upstream's reason for
+/// forwarding the click). The rest of the outcome is dropped - the click it came from was
+/// already answered - so a behind block that passes does not fall through to the item on
+/// the screen, unlike upstream's synchronous return.
+fn run_pending_forward(host: &mut dyn ServerHost, level: LevelRef) {
+    let pending = PENDING_FORWARDS
+        .lock()
+        .expect("the pending screen clicks lock is held for one take")
+        .pop();
+    let Some(pending) = pending else {
+        return;
+    };
+    let Some(fake) = host.fake_player(level, SCREEN_ACTOR_UUID, SCREEN_ACTOR_NAME) else {
+        return;
+    };
+    let setup = PlayerActionSetup::new(
+        pending.stack,
+        pending.forward.eye,
+        pending.forward.yaw,
+        pending.forward.pitch,
+        false,
+    );
+    let action = PlayerAction::UseOn {
+        hand: Hand::Main,
+        pos: pending.forward.pos,
+        hit: BlockHit::new(pending.forward.hit, pending.forward.face, false),
+    };
+    let answer = fake.perform_action_scoped(&mut *host, action, setup);
+    fake.remove_fake(&mut *host);
+    let forwarded = match answer {
+        Ok(answer) if answer.outcome == ActionOutcome::Consumed => ForwardedUse::Consumed,
+        Ok(answer) if matches!(answer.outcome, ActionOutcome::EffectBlocked(_)) => {
+            ForwardedUse::EffectBlocked
+        }
+        _ => ForwardedUse::Passed,
+    };
+    if forwarded == ForwardedUse::EffectBlocked
+        && let Some(player) = host.player(pending.player)
+        && let Some(entity) = host.block_entity(level, pending.forward.pos)
+    {
+        let _ = player.open_menu(&mut *host, entity);
+    }
+}
+
+/// The information screen's block entity at `pos`, if the block there is ours.
+fn screen_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<BlockEntityRef> {
+    let block = level.block(host, pos)?;
+    if block.id(host) != INFORMATION_SCREEN {
+        return None;
+    }
+    host.block_entity(level, pos)
+}
+
+/// The screen's synced readout, as `/rftoolsbase screen` prints it.
+fn screen_readout(
+    host: &dyn Host,
+    level: LevelRef,
+    entity: BlockEntityRef,
+    pos: [i32; 3],
+    nonce: Option<&str>,
+) -> String {
+    let Some(data) = entity.data(host) else {
+        return format!("{pos:?} is not a mod block entity.");
+    };
+    let time = level.game_time(host).unwrap_or(0);
+    runtime::screen_line(
+        pos,
+        screen_power_of(&data),
+        screen_mode_of(&data),
+        time,
+        nonce,
+    )
+}
+
+// ---------------------------------------------------------------------------
 // The infusion tick (`MachineInfuserTileEntity.tickServer`)
 // ---------------------------------------------------------------------------
 
@@ -1383,16 +1883,17 @@ fn infusion_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>
         event.entity.items.resize(SLOT_COUNT, None);
         items_changed = true;
     }
-    let own_infused = read_int(&event.entity.nbt, KEY_INFUSED).clamp(0, MAX_INFUSE);
+    let config = config();
+    let own_infused = read_int(&event.entity.nbt, KEY_INFUSED).clamp(0, config.max_infuse);
     let mut machine = Machine::new();
-    machine.energy = read_int(&event.entity.nbt, KEY_ENERGY).clamp(0, CAPACITY);
+    machine.energy = read_int(&event.entity.nbt, KEY_ENERGY).clamp(0, config.max_rf);
     machine.infusing = read_int(&event.entity.nbt, KEY_INFUSING).clamp(0, INFUSING_TICKS);
     let before = machine;
     let has_shard = event.entity.items[SHARD_SLOT]
         .as_ref()
         .is_some_and(|stack| stack.count() > 0 && is_shard(&*host, stack));
     let target = target_level(&*host, &event.entity.items);
-    let tick = machine.tick(has_shard, target, own_infused);
+    let tick = machine.tick(config, has_shard, target, own_infused);
     if tick.consumed_shard {
         take_shard(&mut event.entity.items);
         items_changed = true;
@@ -1404,7 +1905,7 @@ fn infusion_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>
         write_int(&mut event.entity.nbt, KEY_ENERGY, machine.energy);
         write_int(&mut event.entity.nbt, KEY_INFUSING, machine.infusing);
     }
-    let mut data = machine.data_slots().to_vec();
+    let mut data = machine.data_slots(config).to_vec();
     data.push(own_infused);
     let data_changed = event.entity.data != data;
     if data_changed {
@@ -1429,7 +1930,35 @@ fn is_shard(host: &dyn Host, stack: &ItemStack) -> bool {
 /// An infusable machine block item (`BaseBlock.isInfusable`), at any level: the runtime refuses
 /// 256 itself. Other RFTools mods' machines are not in this port.
 fn is_infusable(host: &dyn Host, stack: &ItemStack) -> bool {
-    stack.count() > 0 && stack.item().id(host) == MACHINE_INFUSER
+    is_infusable_item(Some(host), stack)
+}
+
+/// The infusable test with a Host (the tick, the menu) and without one
+/// (`can_place_item`, which compares the key remembered at registration).
+fn is_infusable_item(host: Option<&dyn Host>, stack: &ItemStack) -> bool {
+    if stack.count() == 0 {
+        return false;
+    }
+    match host {
+        Some(host) => stack.item().id(host) == MACHINE_INFUSER,
+        None => MACHINE_KEY.get().is_some_and(|key| stack.item() == *key),
+    }
+}
+
+/// What `stack` is for the admission rules: a shard (the real tag with a Host,
+/// the remembered key without one), an infusable machine, or other.
+fn stack_content(host: Option<&dyn Host>, stack: &ItemStack) -> SlotContent {
+    let shard = match host {
+        Some(host) => is_shard(host, stack),
+        None => stack.count() > 0 && SHARD_KEY.get().is_some_and(|key| stack.item() == *key),
+    };
+    if shard {
+        SlotContent::Shard
+    } else if is_infusable_item(host, stack) {
+        SlotContent::Infusable
+    } else {
+        SlotContent::Other
+    }
 }
 
 /// The infused level of the machine in slot 1, or `None` when the slot holds nothing this port
@@ -1452,7 +1981,7 @@ fn take_shard(items: &mut [Option<ItemStack>]) {
     }
 }
 
-/// `finishInfusing`: raise the machine in slot 1 by one level, unless it left or reached 256.
+/// `finishInfusing`: raise the machine in slot 1 by one level, unless it left or reached the cap.
 fn raise_target(host: &dyn Host, items: &mut [Option<ItemStack>]) -> bool {
     let Some(stack) = items.get_mut(TARGET_SLOT).and_then(Option::as_mut) else {
         return false;
@@ -1461,19 +1990,19 @@ fn raise_target(host: &dyn Host, items: &mut [Option<ItemStack>]) -> bool {
         return false;
     }
     let level = infused_level(stack);
-    if level >= MAX_INFUSE {
+    if level >= config().max_infuse {
         return false;
     }
     write_infused(stack, level + 1)
 }
 
-/// The `rftoolsbase:infused` component, 0 when absent.
+/// The `rftoolsbase:infused` component, 0 when absent, clamped to the loaded cap.
 fn infused_level(stack: &ItemStack) -> i32 {
     match stack
         .components()
         .and_then(|patch| patch.as_nbt().get(&COMPONENT_INFUSED.into()))
     {
-        Some(Tag::Int(level)) => (*level).clamp(0, MAX_INFUSE),
+        Some(Tag::Int(level)) => (*level).clamp(0, config().max_infuse),
         _ => 0,
     }
 }
@@ -1490,11 +2019,17 @@ fn write_infused(stack: &mut ItemStack, level: i32) -> bool {
 // The commands (`/rftoolsbase info|energy|infused|level|held`)
 // ---------------------------------------------------------------------------
 
-/// The five harness controls. Upstream has none: they let the in-game check read and set a
-/// machine without a GUI (precedent `/quarryplus info|energy`, `/powah info|set`).
+/// The seven harness controls. Upstream has none: they let the in-game check read and set a
+/// machine without a GUI (precedent `/quarryplus info|energy`, `/powah info|set`). `config`
+/// reads the loaded `[infuser]` numbers, so a reload is observable in game, and
+/// `config set` saves one number through the mod's own config service (the pin's
+/// reload poll is what makes it take effect).
 fn commands() -> Vec<Command> {
     vec![
         Command::new("rftoolsbase info <pos:block_pos> [nonce:word]"),
+        Command::new("rftoolsbase screen <pos:block_pos> [nonce:word]"),
+        Command::new("rftoolsbase config"),
+        Command::op("rftoolsbase config set <key:word> <value:integer>", 2),
         Command::op("rftoolsbase energy <pos:block_pos> <amount:integer>", 2),
         Command::op("rftoolsbase infused <pos:block_pos> <amount:integer>", 2),
         Command::op("rftoolsbase level <pos:block_pos> <amount:integer>", 2),
@@ -1539,6 +2074,76 @@ fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) ->
             let line = readout(&*host, level, entity, *pos, nonce);
             feedback(host, &line);
         }
+        ["rftoolsbase", "screen"] => {
+            let Some(CommandArgumentValue::BlockPos(pos)) = invocation.argument("pos") else {
+                return Flow::Continue;
+            };
+            let nonce = match invocation.argument("nonce") {
+                Some(CommandArgumentValue::String(nonce)) => Some(nonce.as_str()),
+                _ => None,
+            };
+            // The screen's readout is its synced block entity data, not a render cache: the
+            // same reach rule as `info` (it names what the neighbour holds).
+            let (operator, reader) = reader(host, event.source);
+            if !runtime::may_read(operator, reader, *pos) {
+                feedback(host, "That screen is out of reach.");
+                return Flow::Cancel;
+            }
+            let Some(level) = dimension_level(host, invocation.dimension) else {
+                feedback(host, "That dimension is not open.");
+                return Flow::Cancel;
+            };
+            let Some(entity) = screen_at(&*host, level, *pos) else {
+                feedback(host, &format!("{pos:?} is not an information screen."));
+                return Flow::Cancel;
+            };
+            let line = screen_readout(&*host, level, entity, *pos, nonce);
+            feedback(host, &line);
+        }
+        ["rftoolsbase", "config"] => {
+            let config = config();
+            feedback(
+                host,
+                &format!(
+                    "Machine Infuser config: maxInfuse={} usePerTick={} infuserMaxRF={} infuserRFPerTick={}",
+                    config.max_infuse, config.rf_per_tick, config.max_rf, config.receive_per_tick
+                ),
+            );
+        }
+        ["rftoolsbase", "config", "set"] => {
+            let Some(CommandArgumentValue::String(key)) = invocation.argument("key") else {
+                return Flow::Continue;
+            };
+            let Some(CommandArgumentValue::Integer(value)) = invocation.argument("value") else {
+                feedback(host, "The value must be a whole number.");
+                return Flow::Cancel;
+            };
+            let Some(next) = config_set(config(), key, *value) else {
+                feedback(host, &format!("No config key '{key}' takes {value}."));
+                return Flow::Cancel;
+            };
+            // Through the mod's own checked config service: the pin's reload poll
+            // watches that file's text and fires config_reloading, so the loaded
+            // config changes only if the poll really runs.
+            let text = config_text(next);
+            let written = ConfigPath::new(CONFIG_FILE)
+                .map_err(|error| error.to_string())
+                .and_then(|file| {
+                    host.config_files()
+                        .write(&file, text.as_bytes())
+                        .map_err(|error| error.to_string())
+                });
+            match written {
+                Ok(()) => feedback(
+                    host,
+                    &format!(
+                        "Config written: maxInfuse={} usePerTick={} infuserMaxRF={} infuserRFPerTick={}",
+                        next.max_infuse, next.rf_per_tick, next.max_rf, next.receive_per_tick
+                    ),
+                ),
+                Err(error) => feedback(host, &format!("The config file was not written: {error}.")),
+            }
+        }
         ["rftoolsbase", "energy" | "level"] => {
             let Some(CommandArgumentValue::BlockPos(pos)) = invocation.argument("pos") else {
                 return Flow::Continue;
@@ -1556,9 +2161,9 @@ fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) ->
                 return Flow::Cancel;
             };
             let (key, value) = if literals[1] == "energy" {
-                (KEY_ENERGY, (*amount).clamp(0, CAPACITY))
+                (KEY_ENERGY, (*amount).clamp(0, config().max_rf))
             } else {
-                (KEY_INFUSED, (*amount).clamp(0, MAX_INFUSE))
+                (KEY_INFUSED, (*amount).clamp(0, config().max_infuse))
             };
             let Some(mut data) = entity.data(&*host) else {
                 feedback(host, &format!("{pos:?} is not a machine infuser."));
@@ -1587,11 +2192,12 @@ fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) ->
                 feedback(host, &format!("{pos:?} is not a machine infuser."));
                 return Flow::Cancel;
             };
-            match set_target_level(host, entity, (*amount).clamp(0, MAX_INFUSE)) {
+            match set_target_level(host, entity, (*amount).clamp(0, config().max_infuse)) {
                 Some(level) => feedback(
                     host,
                     &format!(
-                        "Machine Infuser at {pos:?}: the machine in slot 1 is infused {level}/{MAX_INFUSE}."
+                        "Machine Infuser at {pos:?}: the machine in slot 1 is infused {level}/{}.",
+                        config().max_infuse
                     ),
                 ),
                 None => feedback(
@@ -1610,10 +2216,13 @@ fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) ->
                 feedback(host, "The amount must be a whole number.");
                 return Flow::Cancel;
             };
-            match set_held_level(host, player, (*amount).clamp(0, MAX_INFUSE)) {
+            match set_held_level(host, player, (*amount).clamp(0, config().max_infuse)) {
                 Some(level) => feedback(
                     host,
-                    &format!("Machine Infuser held item: infused {level}/{MAX_INFUSE}."),
+                    &format!(
+                        "Machine Infuser held item: infused {level}/{}.",
+                        config().max_infuse
+                    ),
                 ),
                 None => feedback(host, "Hold a Machine Infuser item first."),
             }
@@ -1625,10 +2234,14 @@ fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) ->
 
 /// What `/rftoolsbase energy|level` answers after a write.
 fn set_line(key: &str, pos: [i32; 3], value: i32) -> String {
+    let config = config();
     if key == KEY_ENERGY {
-        format!("Machine Infuser at {pos:?}: {value}/{CAPACITY} FE.")
+        format!("Machine Infuser at {pos:?}: {value}/{} FE.", config.max_rf)
     } else {
-        format!("Machine Infuser at {pos:?}: block infused {value}/{MAX_INFUSE}.")
+        format!(
+            "Machine Infuser at {pos:?}: block infused {value}/{}.",
+            config.max_infuse
+        )
     }
 }
 
@@ -1682,9 +2295,10 @@ fn readout(
     let Some(data) = entity.data(host) else {
         return format!("{pos:?} is not a mod block entity.");
     };
-    let energy = read_int(&data, KEY_ENERGY).clamp(0, CAPACITY);
+    let config = config();
+    let energy = read_int(&data, KEY_ENERGY).clamp(0, config.max_rf);
     let infusing = read_int(&data, KEY_INFUSING).clamp(0, INFUSING_TICKS);
-    let infused = read_int(&data, KEY_INFUSED).clamp(0, MAX_INFUSE);
+    let infused = read_int(&data, KEY_INFUSED).clamp(0, config.max_infuse);
     let shard = slot_text(
         host,
         entity.item_slot(host, SHARD_SLOT as u32).ok().flatten(),
@@ -1720,9 +2334,11 @@ fn readout_line(
     nonce: Option<&str>,
 ) -> String {
     let (energy, infusing, infused) = state;
+    let config = config();
     let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
     format!(
-        "Machine Infuser at {pos:?}: {energy}/{CAPACITY} FE, infusing {infusing}/{INFUSING_TICKS}, block infused {infused}/{MAX_INFUSE}, shard {shard}, target {target}, t={time}{suffix}"
+        "Machine Infuser at {pos:?}: {energy}/{} FE, infusing {infusing}/{INFUSING_TICKS}, block infused {infused}/{}, shard {shard}, target {target}, t={time}{suffix}",
+        config.max_rf, config.max_infuse
     )
 }
 
@@ -1803,7 +2419,7 @@ fn screen_texts(data: &[i32]) -> (String, String, Option<String>) {
     let infused = data.get(3).copied().unwrap_or(0);
     (
         format!("{energy}/{capacity} FE"),
-        format!("infused {infused}/{MAX_INFUSE}"),
+        format!("infused {infused}/{}", config().max_infuse),
         (infusing > 0).then(|| format!("infusing {infusing}")),
     )
 }
@@ -1827,7 +2443,17 @@ impl Hooks for Mod {
         let _ = r.block_entity_part(&kind, MachinePart);
         r.block_container(&machine, container());
         r.block_energy(&machine, buffer());
+        let screen = r.block_key(INFORMATION_SCREEN);
+        let screen_kind = r
+            .block_entity_type(SCREEN_TYPE)
+            .blocks(&[INFORMATION_SCREEN])
+            .build();
+        let _ = r.block_entity_part(&screen_kind, ScreenPart);
+        r.block_part(screen, ScreenClickPart);
         let item = r.item_key(MACHINE_INFUSER);
+        let _ = MACHINE_KEY.set(item);
+        let _ = SHARD_KEY.set(r.item_key(DIMENSIONAL_SHARD));
+        r.menu_part(MENU, MachineMenuPart);
         r.item_part(item, MachineItem);
         let wrench = r.item_key(SMARTWRENCH);
         r.item_part(wrench, SmartWrenchItem);
@@ -1837,6 +2463,39 @@ impl Hooks for Mod {
         r.item_part(filter, FilterItem);
         let card = r.item_key(CRAFTING_CARD);
         r.item_part(card, CraftingCardItem);
+    }
+
+    /// Declare the machine's `[infuser]` config file: upstream's four numbers as
+    /// the default text the game writes to `config/rftoolsbase-server.toml` when
+    /// the file is missing.
+    fn register_configs(&self, _host: HostSide<'_>, event: &mut RegisterConfigsEvent<'_>) {
+        event
+            .configs
+            .push(Config::new(MOD_ID, ConfigKind::Server, DEFAULT_CONFIG_TEXT).file(CONFIG_FILE));
+    }
+
+    /// Read our config when it loads. Every mod hears every config, so the id is
+    /// checked first.
+    fn config_loading(&self, _host: HostSide<'_>, event: &mut ConfigLoadingEvent<'_>) {
+        if event.config.mod_id == MOD_ID {
+            set_config(parse_config(&event.config.text));
+        }
+    }
+
+    /// A changed file on disk: the same parse, so an edit takes effect while the
+    /// game runs.
+    fn config_reloading(&self, _host: HostSide<'_>, event: &mut ConfigReloadingEvent<'_>) {
+        if event.config.mod_id == MOD_ID {
+            set_config(parse_config(&event.config.text));
+        }
+    }
+
+    /// The world closed: a Server config is per world, so drop back to the
+    /// upstream defaults until the next one loads.
+    fn config_unloading(&self, _host: &mut dyn ServerHost, event: &mut ConfigUnloadingEvent<'_>) {
+        if event.config.mod_id == MOD_ID {
+            set_config(InfuserConfig::DEFAULT);
+        }
     }
 
     /// Register `rftoolsbase:infused`, the item component the machine's level travels in,
@@ -1861,7 +2520,10 @@ impl Hooks for Mod {
     /// server's `on_item_use_first` answer could retract it (measured in
     /// phase L) — so the client cancels every wrench click, while the
     /// server exempts the two clicks the machine must still hear (rotate,
-    /// sneak pickup/activation; [`runtime::wrench_click_swallowed`]). The click
+    /// sneak pickup/activation; [`runtime::wrench_click_swallowed`]).
+    /// A swallowed click never reaches the item's own first-use hook
+    /// (`use_hand` returns on the cancelled answer), so the information
+    /// screen's wrench toggle runs here, on the server only. The click
     /// packet still reaches the server either way; its exemption there is
     /// authoritative. Spectators are left alone.
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
@@ -1875,10 +2537,13 @@ impl Hooks for Mod {
         let Some(mode) = mode else {
             return Flow::Continue;
         };
-        if let HostSide::Server(server) = host
-            && !wrench_click_swallowed_by(server, event.click.player, event.click.pos, mode)
-        {
-            return Flow::Continue;
+        if let HostSide::Server(server) = host {
+            if !wrench_click_swallowed_by(server, event.click.player, event.click.pos, mode) {
+                return Flow::Continue;
+            }
+            if mode == WrenchMode::Wrench {
+                toggle_screen_at(server, event.click.player, event.click.pos);
+            }
         }
         *event.cancellation_result = InteractionResult::SuccessServer;
         Flow::Cancel
@@ -2035,14 +2700,25 @@ mod tests {
     }
 
     #[test]
-    fn the_five_harness_commands_keep_their_usage_and_levels() {
+    fn the_harness_commands_keep_their_usage_and_levels() {
         let commands = commands();
-        assert_eq!(commands.len(), 5);
+        assert_eq!(commands.len(), 8);
         assert_eq!(
             commands[0].usage,
             "rftoolsbase info <pos:block_pos> [nonce:word]"
         );
         assert_eq!(commands[0].level, 0);
-        assert!(commands[1..].iter().all(|command| command.level == 2));
+        assert_eq!(
+            commands[1].usage,
+            "rftoolsbase screen <pos:block_pos> [nonce:word]"
+        );
+        assert_eq!(commands[1].level, 0);
+        assert_eq!(commands[2].usage, "rftoolsbase config");
+        assert_eq!(commands[2].level, 0);
+        assert_eq!(
+            commands[3].usage,
+            "rftoolsbase config set <key:word> <value:integer>"
+        );
+        assert!(commands[3..].iter().all(|command| command.level == 2));
     }
 }
