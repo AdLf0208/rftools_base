@@ -29,11 +29,11 @@
 set -Eeuo pipefail
 export LC_ALL=C
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/rftoolsbase
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
 CTL=${CTL:-}
 GAME=${GAME:-}
-RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
+RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.4.1}}
 E2E_TMP=${E2E_TMP:-/tmp/opencode}
 SOCK=${SOCK:-$E2E_TMP/rftoolsbase-craft.sock}
 SELFTEST=${SELFTEST:-0}

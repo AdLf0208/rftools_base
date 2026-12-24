@@ -17,14 +17,16 @@ migration are in `notes.md`; the content decisions are in `CONTENT.md`.
 ## Layout (flat SDK package, mod API 0.2)
 
 ```
-horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.21,
-                                   api 0.2, [native] 7ec3f5b / e59da90
+horizon-mod.toml                   the only manifest and identity: id rftoolsbase, 0.2.33,
+                                   api 0.2, [native] ee172b7 / 4b21053b
 Cargo.toml                         one crate; horizon-mod-api from .horizon/sdk/
 src/lib.rs                         the one impl Hooks (register, component_types, commands,
-                                   station_closing), the machine and item Parts, and 7 glue tests
+                                   station_closing), the machine, screen and item Parts, and
+                                   8 glue tests
 src/runtime.rs                     pure: the shard cost curve, the infusion cycle, data slots,
                                    the wrench facing cycle and click decision, the filter
-                                   capture/mode/title rules, the crafting-card store decision
+                                   capture/mode/title rules, the crafting-card store decision,
+                                   the information screen's readout and click-forward rules
 assets/rftoolsbase/**              carried: blockstate, models, textures, item definitions, lang
 data/rftoolsbase/**                carried: block, items, menu, tab, recipes, loot,
                                    advancements, the rftoolsbase:shards tag
@@ -48,9 +50,10 @@ build tools are kept as evidence in
   the infusion readouts.
 - `rftoolsbase:machine_frame`, `rftoolsbase:machine_base`,
   `rftoolsbase:dimensionalshard` and the four recipes that build the chain.
-- `rftoolsbase:information_screen` (the flat facing panel; its dynamic
-  powercell readout is not ported — no neighbour-energy read surface at this
-  pin, see `notes.md`), and the `rftoolsbase:infused_diamond` /
+- `rftoolsbase:information_screen` (the flat facing panel: its block entity
+  reads the facing neighbour's energy and draws it as text or a bar, a wrench
+  click toggles the two modes, and a click passes through to the block behind
+  the screen), and the `rftoolsbase:infused_diamond` /
   `rftoolsbase:infused_enderpearl` materials (8 shards around a diamond or an
   ender pearl).
 - `rftoolsbase:smartwrench` (normal mode: a right-click turns a machine one
@@ -67,25 +70,21 @@ build tools are kept as evidence in
 
 ## Build
 
-```sh
-cd ports/rftoolsbase
-cargo horizon-mod build                 # fetches .horizon/sdk/ and packs target/horizon-mod/
-CARGO_INCREMENTAL=0 cargo test          # 46 tests (38 runtime + 8 glue)
-CARGO_INCREMENTAL=0 cargo clippy --all-targets -- -D warnings
-cargo fmt --check                       # not --all: that reads the fetched SDK
-rm -f Cargo.lock && cargo horizon-mod build && cp target/horizon-mod/rftoolsbase.hmod .
-cargo horizon-mod check rftoolsbase.hmod
-cargo horizon-mod fits rftoolsbase.hmod --build 7ec3f5b
-```
-
-Every compile/test/check step goes through the campaign registry with
-`BUILD_LOCAL=1 ports/tools/build-slot.sh run --job sdk-rfb --port
-ports/rftoolsbase --step <step> -- bash -c 'cd ports/rftoolsbase && …'`; the
-`cd` is required because the runner does not enter the port. The game legs need
-a game built with the mod (`horizon-launcher native-build . --instance <i>
---trust-native-code`) pointed at with `GAME=`:
+Hosted only (owner ruling 2026-12-17): the whole slice pipeline runs on GitHub
+Actions through `ports/tools/gh-slice.sh` on the branch
+`test/github-actions-rftoolsbase` of `AdLf0208/rftools_base`, from the campaign
+root:
 
 ```sh
-ports/tools/build-slot.sh e2e --job rfb-e2e --port ports/rftoolsbase -- tools/e2e.sh
-ports/tools/build-slot.sh e2e --job rfb-e2e-selftest --port ports/rftoolsbase -- env SELFTEST=1 tools/e2e.sh
+ports/tools/gh-slice.sh prepare rftoolsbase
+ports/tools/gh-slice.sh dispatch rftoolsbase
+ports/tools/gh-slice.sh watch-bg rftoolsbase <run-id>
+ports/tools/gh-slice.sh await rftoolsbase <run-id>
+ports/tools/gh-slice.sh mirror rftoolsbase <run-id>   # logs, shots, delivered .hmod
 ```
+
+The workflow runs fmt, clippy and the 93 unit tests (85 runtime + 8 glue), builds
+the package twice (byte-identical), runs `cargo horizon-mod check` and
+`fits --build ee172b7`, and runs the full in-game e2e with the inverted
+`SELFTEST` leg; `mirror` deploys the delivered `rftoolsbase.hmod`. No local
+cargo/build/test/e2e runs on the dev host.

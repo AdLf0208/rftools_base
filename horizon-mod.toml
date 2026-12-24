@@ -1,10 +1,11 @@
 id = "rftoolsbase"
 name = "RFToolsBase"
-version = "0.2.21"
+version = "0.2.34"
 description = """RFToolsBase for Horizon: the Machine Infuser, a 60,000 FE machine that spends one
 dimensional shard and a level-dependent amount of energy to raise a machine item's infused level by
-one, up to 256; the machine frame/base family, the dimensional shard, the information screen panel,
-the infused diamond/enderpearl materials, the Smart Wrench (crafted; a right-click turns a machine one quarter turn, a sneak-right-click picks a machine up with its saved state, and a right-click in air toggles it to its select-mode item and back), the Filter Module (crafted; a sneak right-click on a chest captures its contents into the module, a sneak right-click on a block adds that block as one entry, a click on its view's last slot toggles the mode between Whitelist and Blacklist, and a plain use shows the captured Mode and entries), the Crafting Card (crafted x8; its crafting GUI stores a recipe's ingredients and result on the card), and the carried block, item, model, texture, lang, recipe,
+one, up to 256; the machine frame/base family, the dimensional shard, the information screen
+panel (whose click passes to the block behind it), the infused diamond/enderpearl materials,
+the Smart Wrench (crafted; a right-click turns a machine one quarter turn, a sneak-right-click picks a machine up with its saved state, and a right-click in air toggles it to its select-mode item and back), the Filter Module (crafted; a sneak right-click on a chest captures its contents into the module, a sneak right-click on a block adds that block as one entry, a click on its view's last slot toggles the mode between Whitelist and Blacklist, and a plain use shows the captured Mode and entries), the Crafting Card (crafted x8; its crafting GUI stores a recipe's ingredients and result on the card), and the carried block, item, model, texture, lang, recipe,
 loot and advancement files inside this package."""
 authors = ["McJty", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins,
@@ -19,6 +20,6 @@ side = "both"
 capabilities = ["registries"]
 
 [native]
-game = "26.3"
-horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
-mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+game = "26.4.1"
+horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"
