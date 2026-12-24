@@ -8,20 +8,147 @@
 // takes one infusable machine — and an `infusing` countdown. Starting an
 // infusion spends one shard and `600 * (2 - infused/256) / 2` FE, where
 // `infused` is the machine block's own level (0..=256); five ticks later the
-// machine item in slot 1 gains one infused level, up to 256.
+// machine item in slot 1 gains one infused level, up to 256. The four numbers
+// are not hard-coded upstream: they are `MachineInfuserConfiguration`'s
+// `[infuser]` server config, and [`InfuserConfig`] is that file's loaded form.
 
-/// `MachineInfuserConfiguration.MAXENERGY`: the FE buffer's size.
+/// `MachineInfuserConfiguration.MAXENERGY`: the FE buffer's default size.
 pub const CAPACITY: i32 = 60_000;
-/// `MachineInfuserConfiguration.RECEIVEPERTICK`: the most one insert moves.
+/// `MachineInfuserConfiguration.RECEIVEPERTICK`: the default most one insert moves.
 pub const MAX_INSERT: i32 = 600;
-/// `MachineInfuserConfiguration.RFPERTICK`: the base FE an infusion costs at
-/// infused level 0.
+/// `MachineInfuserConfiguration.RFPERTICK`: the default base FE an infusion
+/// costs at infused level 0.
 pub const BASE_COST: i32 = 600;
-/// `MachineInfuserConfiguration.MAX_INFUSE`: infused levels a machine can take
-/// (and the divisor of `getInfusedFactor`).
+/// `MachineInfuserConfiguration.MAX_INFUSE`: the default infused levels a
+/// machine can take (and the divisor of `getInfusedFactor`).
 pub const MAX_INFUSE: i32 = 256;
-/// `startInfusing`: the `infusing` countdown one shard sets.
+/// `startInfusing`: the `infusing` countdown one shard sets (not configurable).
 pub const INFUSING_TICKS: i32 = 5;
+
+/// The machine's four tunable numbers, upstream's `[infuser]` server config
+/// (`MachineInfuserConfiguration`). [`DEFAULT`](Self::DEFAULT) is upstream's
+/// default; the game writes it to `config/rftoolsbase-server.toml` when the
+/// file is missing and reloads the file while it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InfuserConfig {
+    /// `maxInfuse`: the highest infused level a machine can take, and the
+    /// divisor of the cost curve's factor (at least 1).
+    pub max_infuse: i32,
+    /// `usePerTick` (`RFPERTICK`): the FE one infusion costs at level 0.
+    pub rf_per_tick: i32,
+    /// `infuserMaxRF` (`MAXENERGY`): the FE buffer's size.
+    pub max_rf: i32,
+    /// `infuserRFPerTick` (`RECEIVEPERTICK`): the most FE one insert moves.
+    pub receive_per_tick: i32,
+}
+
+impl InfuserConfig {
+    /// The upstream defaults, in the fields' order.
+    pub const DEFAULT: Self = Self {
+        max_infuse: MAX_INFUSE,
+        rf_per_tick: BASE_COST,
+        max_rf: CAPACITY,
+        receive_per_tick: MAX_INSERT,
+    };
+}
+
+impl Default for InfuserConfig {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// The default text of `config/rftoolsbase-server.toml`: what the game writes
+/// when the file is missing. The section and key names are upstream's
+/// (`MachineInfuserConfiguration`).
+pub const DEFAULT_CONFIG_TEXT: &str = "\
+# RFToolsBase machine settings (upstream's infuser server config).
+[infuser]
+# The highest infused level a machine can take.
+maxInfuse = 256
+# The FE one infusion costs at infused level 0.
+usePerTick = 600
+# The Machine Infuser's FE buffer.
+infuserMaxRF = 60000
+# The most FE one insert moves into the buffer.
+infuserRFPerTick = 600
+";
+
+/// Parse the `[infuser]` section of the mod's config text into its four
+/// numbers. A key that is missing, not an integer or out of range keeps its
+/// upstream default; a line that is not blank, a comment, a `[section]` or
+/// `key = value` makes the whole text fall back to the defaults (a TOML
+/// syntax error drops the file, as a real parser would). Keys outside
+/// `[infuser]` and unknown keys are ignored.
+#[must_use]
+pub fn parse_config(text: &str) -> InfuserConfig {
+    let mut config = InfuserConfig::DEFAULT;
+    let mut section = "";
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('[') {
+            let Some(name) = rest.strip_suffix(']') else {
+                return InfuserConfig::DEFAULT;
+            };
+            section = name.trim();
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return InfuserConfig::DEFAULT;
+        };
+        let key = key.trim();
+        if section != "infuser"
+            || !matches!(
+                key,
+                "maxInfuse" | "usePerTick" | "infuserMaxRF" | "infuserRFPerTick"
+            )
+        {
+            continue;
+        }
+        let value = value.split('#').next().unwrap_or("").trim();
+        let Ok(number) = value.parse::<i32>() else {
+            return InfuserConfig::DEFAULT;
+        };
+        match key {
+            "maxInfuse" if number >= 1 => config.max_infuse = number,
+            "usePerTick" if number >= 0 => config.rf_per_tick = number,
+            "infuserMaxRF" if number >= 0 => config.max_rf = number,
+            "infuserRFPerTick" if number >= 0 => config.receive_per_tick = number,
+            _ => {}
+        }
+    }
+    config
+}
+
+/// `config` as the `[infuser]` file text, in [`DEFAULT_CONFIG_TEXT`]'s shape
+/// (upstream's section and key names), so [`parse_config`] reads it back to the
+/// same numbers. This is what a write through the host's config service saves.
+#[must_use]
+pub fn config_text(config: InfuserConfig) -> String {
+    format!(
+        "# RFToolsBase machine settings (upstream's infuser server config).\n[infuser]\nmaxInfuse = {}\nusePerTick = {}\ninfuserMaxRF = {}\ninfuserRFPerTick = {}\n",
+        config.max_infuse, config.rf_per_tick, config.max_rf, config.receive_per_tick
+    )
+}
+
+/// `config` with one `[infuser]` key set, or `None` when `key` is not one of
+/// the four or `value` is outside the range [`parse_config`] keeps (`maxInfuse`
+/// at least 1, the others at least 0).
+#[must_use]
+pub fn config_set(config: InfuserConfig, key: &str, value: i32) -> Option<InfuserConfig> {
+    let mut next = config;
+    match key {
+        "maxInfuse" if value >= 1 => next.max_infuse = value,
+        "usePerTick" if value >= 0 => next.rf_per_tick = value,
+        "infuserMaxRF" if value >= 0 => next.max_rf = value,
+        "infuserRFPerTick" if value >= 0 => next.receive_per_tick = value,
+        _ => return None,
+    }
+    Some(next)
+}
 
 /// How far from a machine a player without operator rights may still read its contents: the
 /// vanilla block-interaction reach (4.5 blocks) plus a block of slack, measured from the
@@ -54,13 +181,14 @@ pub fn may_read(operator: bool, player: Option<[f64; 3]>, pos: [i32; 3]) -> bool
 }
 
 /// `startInfusing`'s cost: `(int) (RFPERTICK * (2.0f - infusedFactor) / 2.0f)`
-/// with `infusedFactor = infused / MAX_INFUSE`, so 600 FE at level 0, 301 at
-/// 255 and 300 at 256. Java's float arithmetic truncates toward zero; the same
-/// expression in `f32` keeps every step identical.
+/// with `infusedFactor = infused / maxInfuse`, so at the defaults 600 FE at
+/// level 0, 301 at 255 and 300 at 256. Java's float arithmetic truncates toward
+/// zero; the same expression in `f32` keeps every step identical.
 #[must_use]
-pub fn shard_cost(infused: i32) -> i32 {
-    let factor = infused.clamp(0, MAX_INFUSE) as f32 / MAX_INFUSE as f32;
-    (BASE_COST as f32 * (2.0 - factor) / 2.0) as i32
+pub fn shard_cost(config: InfuserConfig, infused: i32) -> i32 {
+    let max_infuse = config.max_infuse.max(1);
+    let factor = infused.clamp(0, max_infuse) as f32 / max_infuse as f32;
+    (config.rf_per_tick as f32 * (2.0 - factor) / 2.0) as i32
 }
 
 /// What one server tick of the machine did.
@@ -93,10 +221,11 @@ impl Machine {
         Self::default()
     }
 
-    /// `MachineInfuserTileEntity.tickServer`, in one tick. `has_shard` is slot
-    /// 0 holding a `rftoolsbase:shards` item; `target_infused` is the level of
-    /// the infusable machine in slot 1 (`None` when that slot holds nothing it
-    /// can infuse, or holds one already at 256); `block_infused` is the
+    /// `MachineInfuserTileEntity.tickServer`, in one tick. `config` is the
+    /// loaded `[infuser]` numbers; `has_shard` is slot 0 holding a
+    /// `rftoolsbase:shards` item; `target_infused` is the level of the
+    /// infusable machine in slot 1 (`None` when that slot holds nothing it
+    /// can infuse, or holds one already at the cap); `block_infused` is the
     /// machine block's own level, which sets the cost (`startInfusing` reads
     /// `this.infusable`, not the item's).
     ///
@@ -106,6 +235,7 @@ impl Machine {
     #[must_use]
     pub fn tick(
         &mut self,
+        config: InfuserConfig,
         has_shard: bool,
         target_infused: Option<i32>,
         block_infused: i32,
@@ -119,10 +249,10 @@ impl Machine {
         let Some(infused) = target_infused else {
             return tick;
         };
-        if !has_shard || infused >= MAX_INFUSE {
+        if !has_shard || infused >= config.max_infuse {
             return tick;
         }
-        let cost = shard_cost(block_infused);
+        let cost = shard_cost(config, block_infused);
         if self.energy < cost {
             return tick;
         }
@@ -138,8 +268,8 @@ impl Machine {
     /// fit a 16-bit value) and the countdown. Upstream draws an energy bar from
     /// the first two; the third is this port's readout.
     #[must_use]
-    pub fn data_slots(&self) -> [i32; 3] {
-        [self.energy / 32, CAPACITY / 32, self.infusing]
+    pub fn data_slots(&self, config: InfuserConfig) -> [i32; 3] {
+        [self.energy / 32, config.max_rf / 32, self.infusing]
     }
 }
 
@@ -158,14 +288,52 @@ pub struct MachineSnapshot {
 }
 
 impl MachineSnapshot {
-    /// A snapshot of `(energy, infusing, infused)`, each clamped to its range.
+    /// A snapshot of `(energy, infusing, infused)`, each clamped to its range
+    /// under the loaded `config`.
     #[must_use]
-    pub fn new(energy: i32, infusing: i32, infused: i32) -> Self {
+    pub fn new(config: InfuserConfig, energy: i32, infusing: i32, infused: i32) -> Self {
         Self {
-            energy: energy.clamp(0, CAPACITY),
+            energy: energy.clamp(0, config.max_rf),
             infusing: infusing.clamp(0, INFUSING_TICKS),
-            infused: infused.clamp(0, MAX_INFUSE),
+            infused: infused.clamp(0, config.max_infuse),
         }
+    }
+}
+
+/// What a stack in one of the machine's slots is, as the admission rules
+/// measure it: a `rftoolsbase:shards` entry, an infusable machine, or anything
+/// else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotContent {
+    /// An item of the `rftoolsbase:shards` tag (slot 0's input).
+    Shard,
+    /// An infusable machine (`BaseBlock.isInfusable`, slot 1's target).
+    Infusable,
+    /// Neither.
+    Other,
+}
+
+/// What a shared insertion path (hopper, dropper, `/loot insert`, the item
+/// capability) may put into `slot`: `Some(true)` accepts, `Some(false)`
+/// refuses, `None` keeps the engine's default. Upstream
+/// `MachineInfuserTileEntity.isItemValid`: slot 0 takes shards, slot 1 an
+/// infusable machine.
+#[must_use]
+pub const fn slot_admission(slot: usize, content: SlotContent) -> Option<bool> {
+    match slot {
+        0 => Some(matches!(content, SlotContent::Shard)),
+        1 => Some(matches!(content, SlotContent::Infusable)),
+        _ => None,
+    }
+}
+
+/// The stack limit the machine's menu gives `slot`: slot 1 holds one machine
+/// (upstream `SLOT_OUTPUT` limit 1); every other slot keeps the item's own.
+#[must_use]
+pub const fn slot_stack_limit(slot: usize) -> Option<u32> {
+    match slot {
+        1 => Some(1),
+        _ => None,
     }
 }
 
@@ -310,6 +478,232 @@ pub fn pickup_applies(mode: WrenchMode, sneaking: bool, target_is_machine: bool)
         )
 }
 
+// ---------------------------------------------------------------------------
+// The information screen (`InformationScreenTileEntity` +
+// `DefaultPowerInformationScreenInfo`/`DefaultPowerInformationRenderer`)
+// ---------------------------------------------------------------------------
+
+/// One of the information screen's two display modes: upstream's
+/// `DefaultPowerInformationScreenInfo` draws the power text or a bar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ScreenMode {
+    /// The power text (`600/60000 FE`).
+    #[default]
+    Power,
+    /// The graphical bar.
+    Graph,
+}
+
+impl ScreenMode {
+    /// The mode's name, as the saved `mode` key and the harness line carry it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Power => "power",
+            Self::Graph => "graph",
+        }
+    }
+
+    /// The other mode: what one wrench click selects.
+    #[must_use]
+    pub const fn toggled(self) -> Self {
+        match self {
+            Self::Power => Self::Graph,
+            Self::Graph => Self::Power,
+        }
+    }
+
+    /// The mode a saved name is; anything unknown is the power text (a
+    /// fresh screen has no `mode` key).
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "graph" => Self::Graph,
+            _ => Self::Power,
+        }
+    }
+}
+
+/// What the screen read from its neighbour: an energy handler's amount and
+/// capacity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenPower {
+    /// The energy stored.
+    pub energy: i32,
+    /// The most it holds.
+    pub capacity: i32,
+}
+
+impl ScreenPower {
+    /// A handler's amount and capacity.
+    #[must_use]
+    pub const fn new(energy: i32, capacity: i32) -> Self {
+        Self { energy, capacity }
+    }
+}
+
+/// The block an information screen at `pos` reads: the block behind its face,
+/// `pos.relative(orientation.getOpposite())` (upstream
+/// `InformationScreenTileEntity.tick`). `None` for a facing that is not
+/// horizontal.
+#[must_use]
+pub fn screen_neighbour(pos: [i32; 3], facing: &str) -> Option<[i32; 3]> {
+    let offset = match facing {
+        "north" => [0, 0, 1],
+        "south" => [0, 0, -1],
+        "west" => [1, 0, 0],
+        "east" => [-1, 0, 0],
+        _ => return None,
+    };
+    Some([pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]])
+}
+
+/// Where a screen's click is acted on: the block behind its face, the face
+/// the click presents there, the point on that face and the actor view the
+/// pin's use path runs from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScreenForward {
+    /// The block behind the screen, the one its readout reads ([`screen_neighbour`]).
+    pub pos: [i32; 3],
+    /// The face the click presents there: the face clicked on the screen,
+    /// unchanged (upstream reuses `BlockHitResult.getDirection`).
+    pub face: [i32; 3],
+    /// The hit point on that face: the block's centre half a block along the
+    /// face. Upstream reuses the click's own location, which lies on the
+    /// screen; the pin refuses a hit more than a block from the acted block's
+    /// centre (`guest_use_item_on`), so the point moves to the target's face.
+    pub hit: [f64; 3],
+    /// The actor's eye: one and a half blocks out from that face, where the
+    /// pin's own level-use actor stands (`native_level_use_item`).
+    pub eye: [f64; 3],
+    /// The yaw that looks back at the face, in degrees (vanilla's 0 is `+z`).
+    pub yaw: f32,
+    /// The pitch that looks back at the face, in degrees (positive looks down).
+    pub pitch: f32,
+}
+
+/// Where a screen's click is acted on: the block behind its face
+/// (`InformationScreenBlock.useWithoutItem` re-points the hit at
+/// `pos.relative(orientation.getOpposite())` and keeps the clicked direction).
+/// `None` for a facing that is not horizontal or a face that is not one axis.
+#[must_use]
+pub fn screen_forward(
+    pos: [i32; 3],
+    facing: &str,
+    clicked_face: [i32; 3],
+) -> Option<ScreenForward> {
+    let behind = screen_neighbour(pos, facing)?;
+    // The actor stands beside the clicked face and looks back at it: vanilla's
+    // yaw 0 is +z and 90 is -x, and positive pitch looks down.
+    let (yaw, pitch) = match clicked_face {
+        [1, 0, 0] => (90.0, 0.0),
+        [-1, 0, 0] => (-90.0, 0.0),
+        [0, 0, 1] => (180.0, 0.0),
+        [0, 0, -1] => (0.0, 0.0),
+        [0, 1, 0] => (0.0, 90.0),
+        [0, -1, 0] => (0.0, -90.0),
+        _ => return None,
+    };
+    let [nx, ny, nz] = clicked_face.map(f64::from);
+    Some(ScreenForward {
+        pos: behind,
+        face: clicked_face,
+        hit: [
+            f64::from(behind[0]) + 0.5 + nx * 0.5,
+            f64::from(behind[1]) + 0.5 + ny * 0.5,
+            f64::from(behind[2]) + 0.5 + nz * 0.5,
+        ],
+        eye: [
+            f64::from(behind[0]) + 0.5 + nx * 1.5,
+            f64::from(behind[1]) + 0.5 + ny * 1.5,
+            f64::from(behind[2]) + 0.5 + nz * 1.5,
+        ],
+        yaw,
+        pitch,
+    })
+}
+
+/// What a forwarded use did, as the pin's `ActionOutcome` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForwardedUse {
+    /// The behind block took the click.
+    Consumed,
+    /// The click ran, but the effect it started (a menu) cannot run for a
+    /// connectionless actor.
+    EffectBlocked,
+    /// Nothing took it, or the action was refused before it ran.
+    Passed,
+}
+
+impl ForwardedUse {
+    /// Whether the screen's answer ends the outer click: a taking use, or one
+    /// stopped at a menu, but not a pass - upstream returns the behind block's
+    /// own result, so a `PASS` lets the item's use run.
+    #[must_use]
+    pub fn ends_click(self) -> bool {
+        !matches!(self, Self::Passed)
+    }
+}
+
+/// Where the screen's own face is, as a point just in front of it in blocks
+/// from the block's corner, and the degrees to turn the default `+z`-facing
+/// text about `y`: the four horizontal facings of the carried blockstate.
+#[must_use]
+pub fn screen_anchor(facing: &str) -> Option<([f32; 3], f32)> {
+    match facing {
+        "south" => Some(([0.5, 0.5, 1.001], 0.0)),
+        "north" => Some(([0.5, 0.5, -0.001], 180.0)),
+        "west" => Some(([-0.001, 0.5, 0.5], -90.0)),
+        "east" => Some(([1.001, 0.5, 0.5], 90.0)),
+        _ => None,
+    }
+}
+
+/// The line the power text mode draws: the amount over the capacity, or
+/// `No power` when the neighbour answered no energy handler.
+#[must_use]
+pub fn screen_power_text(power: Option<ScreenPower>) -> String {
+    match power {
+        Some(power) => format!("{}/{} FE", power.energy, power.capacity),
+        None => "No power".to_owned(),
+    }
+}
+
+/// How much of the bar the graphical mode fills: the stored share of the
+/// capacity, 0 with no handler (or no capacity) and never past 1.
+#[must_use]
+pub fn screen_bar_fraction(power: Option<ScreenPower>) -> f32 {
+    let Some(power) = power else {
+        return 0.0;
+    };
+    if power.capacity <= 0 {
+        return 0.0;
+    }
+    (power.energy.max(0) as f32 / power.capacity as f32).clamp(0.0, 1.0)
+}
+
+/// The harness line `/rftoolsbase screen` prints: the synced readout of the
+/// screen at `pos` (its neighbour's energy and capacity, or `none`, and the
+/// display mode), then the game time and the optional nonce.
+#[must_use]
+pub fn screen_line(
+    pos: [i32; 3],
+    power: Option<ScreenPower>,
+    mode: ScreenMode,
+    time: i64,
+    nonce: Option<&str>,
+) -> String {
+    let (energy, capacity) = match power {
+        Some(power) => (power.energy.to_string(), power.capacity.to_string()),
+        None => ("none".to_owned(), "none".to_owned()),
+    };
+    let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+    format!(
+        "Information Screen at {pos:?}: energy={energy} capacity={capacity} mode={} t={time}{suffix}",
+        mode.name()
+    )
+}
+
 /// The Filter Module's display menu: three rows of nine, the chest-menu shape
 /// the read view opens with.
 pub const FILTER_MENU_ROWS: u8 = 3;
@@ -392,6 +786,20 @@ pub enum FilterTarget {
     Hopper,
     /// A dispenser inventory, captured exactly like the chest.
     Dispenser,
+    /// A dropper inventory, captured exactly like the chest.
+    Dropper,
+    /// A furnace-family inventory (furnace, blast furnace, smoker),
+    /// captured exactly like the chest.
+    Furnace,
+    /// A brewing stand inventory, captured exactly like the chest.
+    BrewingStand,
+    /// A crafter inventory, captured exactly like the chest.
+    Crafter,
+    /// A campfire inventory, captured exactly like the chest.
+    Campfire,
+    /// A soul campfire inventory (same persisted campfire entity),
+    /// captured exactly like the chest.
+    SoulCampfire,
     /// Any other clicked block: upstream adds that block itself.
     Block,
     /// No block under the click: nothing can be captured or added.
@@ -400,8 +808,9 @@ pub enum FilterTarget {
 
 /// The target one clicked block id names: the capture inventories this
 /// port lands (chest, barrel, the shulker box family, hopper,
-/// dispenser), any other block, or air. Other inventory blocks stay
-/// `Block` until their own gate lands them.
+/// dispenser, dropper, the furnace family, brewing stand, crafter,
+/// campfire, soul campfire), any other block, or air. Other inventory
+/// blocks stay `Block` until their own gate lands them.
 #[must_use]
 pub fn filter_target(block_id: &str) -> FilterTarget {
     match block_id {
@@ -410,6 +819,14 @@ pub fn filter_target(block_id: &str) -> FilterTarget {
         "minecraft:shulker_box" => FilterTarget::Shulker,
         "minecraft:hopper" => FilterTarget::Hopper,
         "minecraft:dispenser" => FilterTarget::Dispenser,
+        "minecraft:dropper" => FilterTarget::Dropper,
+        "minecraft:furnace" | "minecraft:blast_furnace" | "minecraft:smoker" => {
+            FilterTarget::Furnace
+        }
+        "minecraft:brewing_stand" => FilterTarget::BrewingStand,
+        "minecraft:crafter" => FilterTarget::Crafter,
+        "minecraft:campfire" => FilterTarget::Campfire,
+        "minecraft:soul_campfire" => FilterTarget::SoulCampfire,
         "minecraft:air" => FilterTarget::Air,
         _ if block_id.ends_with("_shulker_box") => FilterTarget::Shulker,
         _ => FilterTarget::Block,
@@ -443,7 +860,13 @@ pub const fn filter_action(sneaking: bool, target: FilterTarget) -> FilterAction
             | FilterTarget::Barrel
             | FilterTarget::Shulker
             | FilterTarget::Hopper
-            | FilterTarget::Dispenser,
+            | FilterTarget::Dispenser
+            | FilterTarget::Dropper
+            | FilterTarget::Furnace
+            | FilterTarget::BrewingStand
+            | FilterTarget::Crafter
+            | FilterTarget::Campfire
+            | FilterTarget::SoulCampfire,
         ) => FilterAction::Capture,
         (true, FilterTarget::Block) => FilterAction::AddBlock,
         _ => FilterAction::NoEffect,
@@ -822,24 +1245,188 @@ pub fn card_store(
 mod tests {
     use super::*;
 
+    /// The upstream defaults, for every existing test.
+    const C: InfuserConfig = InfuserConfig::DEFAULT;
+
+    #[test]
+    fn the_default_text_parses_to_the_upstream_defaults() {
+        assert_eq!(parse_config(DEFAULT_CONFIG_TEXT), InfuserConfig::DEFAULT);
+        assert_eq!(parse_config(""), InfuserConfig::DEFAULT);
+        assert_eq!(
+            (
+                InfuserConfig::DEFAULT.max_infuse,
+                InfuserConfig::DEFAULT.rf_per_tick,
+                InfuserConfig::DEFAULT.max_rf,
+                InfuserConfig::DEFAULT.receive_per_tick,
+            ),
+            (256, 600, 60_000, 600)
+        );
+    }
+
+    #[test]
+    fn a_loaded_config_sets_each_number_and_keeps_the_others() {
+        let config = parse_config(
+            "[infuser]\nmaxInfuse = 64\nusePerTick = 300\ninfuserMaxRF = 1000\ninfuserRFPerTick = 100\n",
+        );
+        assert_eq!(
+            config,
+            InfuserConfig {
+                max_infuse: 64,
+                rf_per_tick: 300,
+                max_rf: 1000,
+                receive_per_tick: 100,
+            }
+        );
+        // One key alone keeps every other default, and a trailing comment and
+        // surrounding whitespace are ordinary TOML.
+        let config = parse_config("  [infuser]  \n\tmaxInfuse = 64 # the cap\n");
+        assert_eq!(config.max_infuse, 64);
+        assert_eq!(
+            (config.rf_per_tick, config.max_rf, config.receive_per_tick),
+            (600, 60_000, 600)
+        );
+        // A key outside the section, or an unknown key, changes nothing.
+        let config =
+            parse_config("maxInfuse = 64\n[other]\nmaxInfuse = 32\n[infuser]\nfoo = \"bar\"\n");
+        assert_eq!(config, InfuserConfig::DEFAULT);
+    }
+
+    #[test]
+    fn a_malformed_config_falls_back_to_the_defaults() {
+        for text in [
+            "[infuser\nmaxInfuse = 64\n",
+            "[infuser]\nmaxInfuse = banana\n",
+            "not a toml line\n",
+            "[infuser]\nmaxInfuse = 64 = 65\n",
+        ] {
+            assert_eq!(parse_config(text), InfuserConfig::DEFAULT, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_out_of_range_value_keeps_that_keys_default() {
+        let config = parse_config(
+            "[infuser]\nmaxInfuse = 0\nusePerTick = -5\ninfuserMaxRF = -1\ninfuserRFPerTick = 64\n",
+        );
+        assert_eq!(
+            config,
+            InfuserConfig {
+                receive_per_tick: 64,
+                ..InfuserConfig::DEFAULT
+            }
+        );
+    }
+
+    #[test]
+    fn a_config_written_as_text_parses_back_to_itself() {
+        let config = InfuserConfig {
+            max_infuse: 64,
+            rf_per_tick: 300,
+            max_rf: 1000,
+            receive_per_tick: 50,
+        };
+        assert_eq!(parse_config(&config_text(config)), config);
+        assert_eq!(
+            parse_config(&config_text(InfuserConfig::DEFAULT)),
+            InfuserConfig::DEFAULT
+        );
+    }
+
+    #[test]
+    fn setting_one_key_changes_only_that_key() {
+        let set = |key, value| {
+            config_set(InfuserConfig::DEFAULT, key, value).expect("a known key and a valid value")
+        };
+        for (key, value, read) in [
+            (
+                "maxInfuse",
+                64,
+                (|c: InfuserConfig| c.max_infuse) as fn(InfuserConfig) -> i32,
+            ),
+            ("usePerTick", 300, |c| c.rf_per_tick),
+            ("infuserMaxRF", 1000, |c| c.max_rf),
+            ("infuserRFPerTick", 50, |c| c.receive_per_tick),
+        ] {
+            let next = set(key, value);
+            assert_eq!(read(next), value, "{key}");
+            // Every other number stays.
+            let others =
+                |c: InfuserConfig| (c.max_infuse, c.rf_per_tick, c.max_rf, c.receive_per_tick);
+            let mut expected = others(InfuserConfig::DEFAULT);
+            match key {
+                "maxInfuse" => expected.0 = value,
+                "usePerTick" => expected.1 = value,
+                "infuserMaxRF" => expected.2 = value,
+                _ => expected.3 = value,
+            }
+            assert_eq!(others(next), expected, "{key}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_key_or_an_out_of_range_value_is_refused() {
+        assert_eq!(config_set(InfuserConfig::DEFAULT, "maxInfused", 64), None);
+        assert_eq!(config_set(InfuserConfig::DEFAULT, "maxInfuse", 0), None);
+        assert_eq!(config_set(InfuserConfig::DEFAULT, "usePerTick", -1), None);
+        assert_eq!(config_set(InfuserConfig::DEFAULT, "infuserMaxRF", -5), None);
+        assert_eq!(
+            config_set(InfuserConfig::DEFAULT, "infuserRFPerTick", -1),
+            None
+        );
+    }
+
+    #[test]
+    fn a_lowered_cap_changes_the_curve_and_the_ceiling() {
+        let config = InfuserConfig {
+            max_infuse: 64,
+            ..InfuserConfig::DEFAULT
+        };
+        assert_eq!(shard_cost(config, 0), 600);
+        assert_eq!(shard_cost(config, 32), 450);
+        assert_eq!(shard_cost(config, 64), 300);
+        // A block above the cap is clamped to it.
+        assert_eq!(shard_cost(config, 256), 300);
+        let mut machine = Machine {
+            energy: 600,
+            infusing: 0,
+        };
+        // At the cap a shard is refused...
+        assert_eq!(machine.tick(config, true, Some(64), 64), Tick::default());
+        assert_eq!(machine.energy, 600);
+        // ...one below it infuses, at 300 FE (the block is at the cap, so the
+        // factor is 1: 600 * (2 - 1) / 2).
+        let tick = machine.tick(config, true, Some(63), 64);
+        assert!(tick.started);
+        assert_eq!(tick.cost, 300);
+        assert_eq!(machine.energy, 300);
+        // The differential: the same level-64 shard infuses under the default.
+        let mut machine = Machine {
+            energy: 600,
+            infusing: 0,
+        };
+        let tick = machine.tick(C, true, Some(64), 64);
+        assert!(tick.started);
+        assert_eq!(tick.cost, 525);
+    }
+
     #[test]
     fn an_uninfused_machine_pays_the_base_600_fe() {
-        assert_eq!(shard_cost(0), 600);
+        assert_eq!(shard_cost(C, 0), 600);
     }
 
     #[test]
     fn the_cost_falls_by_about_one_fe_per_two_levels() {
         // (int)(600 * (2 - 1/256) / 2) = (int)598.828 = 598
-        assert_eq!(shard_cost(1), 598);
-        assert_eq!(shard_cost(100), 482);
-        assert_eq!(shard_cost(255), 301);
-        assert_eq!(shard_cost(256), 300);
+        assert_eq!(shard_cost(C, 1), 598);
+        assert_eq!(shard_cost(C, 100), 482);
+        assert_eq!(shard_cost(C, 255), 301);
+        assert_eq!(shard_cost(C, 256), 300);
     }
 
     #[test]
     fn a_level_outside_the_range_is_clamped() {
-        assert_eq!(shard_cost(-5), 600);
-        assert_eq!(shard_cost(9999), 300);
+        assert_eq!(shard_cost(C, -5), 600);
+        assert_eq!(shard_cost(C, 9999), 300);
     }
 
     #[test]
@@ -848,7 +1435,7 @@ mod tests {
             energy: 60_000,
             infusing: 0,
         };
-        assert_eq!(machine.tick(false, Some(0), 0), Tick::default());
+        assert_eq!(machine.tick(C, false, Some(0), 0), Tick::default());
         assert_eq!(machine.energy, 60_000);
         assert_eq!(machine.infusing, 0);
     }
@@ -859,7 +1446,7 @@ mod tests {
             energy: 60_000,
             infusing: 0,
         };
-        assert_eq!(machine.tick(true, None, 0), Tick::default());
+        assert_eq!(machine.tick(C, true, None, 0), Tick::default());
         assert_eq!(machine.energy, 60_000);
     }
 
@@ -869,7 +1456,7 @@ mod tests {
             energy: 599,
             infusing: 0,
         };
-        assert_eq!(machine.tick(true, Some(0), 0), Tick::default());
+        assert_eq!(machine.tick(C, true, Some(0), 0), Tick::default());
         assert_eq!(machine.energy, 599);
         assert_eq!(machine.infusing, 0);
     }
@@ -880,7 +1467,7 @@ mod tests {
             energy: 600,
             infusing: 0,
         };
-        let tick = machine.tick(true, Some(0), 0);
+        let tick = machine.tick(C, true, Some(0), 0);
         assert!(tick.started);
         assert!(tick.consumed_shard);
         assert!(!tick.finished);
@@ -895,13 +1482,13 @@ mod tests {
             energy: 600,
             infusing: 0,
         };
-        let _ = machine.tick(true, Some(0), 0);
+        let _ = machine.tick(C, true, Some(0), 0);
         for remaining in (1..=4).rev() {
-            let tick = machine.tick(true, Some(0), 0);
+            let tick = machine.tick(C, true, Some(0), 0);
             assert!(!tick.finished);
             assert_eq!(machine.infusing, remaining);
         }
-        let tick = machine.tick(true, Some(0), 0);
+        let tick = machine.tick(C, true, Some(0), 0);
         assert!(tick.finished);
         assert_eq!(machine.infusing, 0);
         assert_eq!(machine.energy, 0, "a countdown spends no more FE");
@@ -913,8 +1500,8 @@ mod tests {
             energy: 60_000,
             infusing: 0,
         };
-        let _ = machine.tick(true, Some(0), 0);
-        let tick = machine.tick(true, Some(0), 0);
+        let _ = machine.tick(C, true, Some(0), 0);
+        let tick = machine.tick(C, true, Some(0), 0);
         assert!(!tick.started);
         assert!(!tick.consumed_shard);
         assert_eq!(machine.energy, 59_400);
@@ -926,7 +1513,7 @@ mod tests {
             energy: 60_000,
             infusing: 0,
         };
-        assert_eq!(machine.tick(true, Some(MAX_INFUSE), 0), Tick::default());
+        assert_eq!(machine.tick(C, true, Some(MAX_INFUSE), 0), Tick::default());
         assert_eq!(machine.energy, 60_000);
     }
 
@@ -936,7 +1523,7 @@ mod tests {
             energy: 600,
             infusing: 0,
         };
-        let tick = machine.tick(true, Some(0), 255);
+        let tick = machine.tick(C, true, Some(0), 255);
         assert!(tick.started);
         assert_eq!(tick.cost, 301);
         assert_eq!(machine.energy, 299);
@@ -950,7 +1537,7 @@ mod tests {
             energy: 600,
             infusing: 0,
         };
-        let tick = machine.tick(true, Some(255), 0);
+        let tick = machine.tick(C, true, Some(255), 0);
         assert!(tick.started);
         assert_eq!(tick.cost, 600);
         assert_eq!(machine.energy, 0);
@@ -962,8 +1549,8 @@ mod tests {
             energy: 60_000,
             infusing: 5,
         };
-        assert_eq!(machine.data_slots(), [1875, 1875, 5]);
-        assert_eq!(Machine::new().data_slots(), [0, 1875, 0]);
+        assert_eq!(machine.data_slots(C), [1875, 1875, 5]);
+        assert_eq!(Machine::new().data_slots(C), [0, 1875, 0]);
     }
 
     #[test]
@@ -974,7 +1561,7 @@ mod tests {
             energy: 0,
             infusing: 1,
         };
-        assert!(machine.tick(false, None, 0).finished);
+        assert!(machine.tick(C, false, None, 0).finished);
         assert_eq!(machine.energy, 0);
     }
 
@@ -1207,13 +1794,124 @@ mod tests {
             filter_target("minecraft:dispenser"),
             FilterTarget::Dispenser
         );
-        assert_eq!(filter_target("minecraft:dropper"), FilterTarget::Block);
+        // The dropper joins Capture in its own slice (same shape).
+        assert_eq!(filter_target("minecraft:dropper"), FilterTarget::Dropper);
         assert_eq!(
             filter_action(true, FilterTarget::Dispenser),
             FilterAction::Capture
         );
         assert_eq!(
             filter_action(false, FilterTarget::Dispenser),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn a_dropper_is_a_capture_target() {
+        // Upstream FilterModuleItem.useOn: any inventory block entity
+        // captures, the nine-slot dropper included beside its dispenser
+        // sibling. Only a sneak click captures.
+        assert_eq!(filter_target("minecraft:dropper"), FilterTarget::Dropper);
+        assert_eq!(
+            filter_action(true, FilterTarget::Dropper),
+            FilterAction::Capture
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::Dropper),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn a_furnace_family_is_a_capture_target() {
+        // Upstream FilterModuleItem.useOn: any inventory block entity
+        // captures; the furnace family (furnace, blast furnace, smoker
+        // — one block-entity family, three slots) is the next row.
+        // Only a sneak click captures.
+        assert_eq!(filter_target("minecraft:furnace"), FilterTarget::Furnace);
+        assert_eq!(
+            filter_target("minecraft:blast_furnace"),
+            FilterTarget::Furnace
+        );
+        assert_eq!(filter_target("minecraft:smoker"), FilterTarget::Furnace);
+        assert_eq!(
+            filter_action(true, FilterTarget::Furnace),
+            FilterAction::Capture
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::Furnace),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn a_brewing_stand_is_a_capture_target() {
+        // Upstream FilterModuleItem.useOn: any inventory block entity
+        // captures; the brewing stand's five saved slots (its scalar
+        // fuel field is not an item slot and is not read) capture like
+        // the chest. Only a sneak click captures.
+        assert_eq!(
+            filter_target("minecraft:brewing_stand"),
+            FilterTarget::BrewingStand
+        );
+        assert_eq!(
+            filter_action(true, FilterTarget::BrewingStand),
+            FilterAction::Capture
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::BrewingStand),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn a_crafter_is_a_capture_target() {
+        // Upstream FilterModuleItem.useOn: any inventory block entity
+        // captures; the crafter's nine saved slots capture like the
+        // chest. Only a sneak click captures.
+        assert_eq!(filter_target("minecraft:crafter"), FilterTarget::Crafter);
+        assert_eq!(
+            filter_action(true, FilterTarget::Crafter),
+            FilterAction::Capture
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::Crafter),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn a_campfire_is_a_capture_target() {
+        // Upstream FilterModuleItem.useOn: any inventory block entity
+        // captures; the campfire's four saved slots capture like the
+        // chest. Only a sneak click captures.
+        assert_eq!(filter_target("minecraft:campfire"), FilterTarget::Campfire);
+        assert_eq!(
+            filter_action(true, FilterTarget::Campfire),
+            FilterAction::Capture
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::Campfire),
+            FilterAction::NoEffect
+        );
+    }
+
+    #[test]
+    fn a_soul_campfire_is_a_capture_target() {
+        // Measured in game at the pin (probe run 49593856454): the
+        // soul campfire block entity persists as minecraft:campfire
+        // with the same Slot-keyed Items list, so it captures like
+        // the campfire. Only a sneak click captures.
+        assert_eq!(
+            filter_target("minecraft:soul_campfire"),
+            FilterTarget::SoulCampfire
+        );
+        assert_eq!(
+            filter_action(true, FilterTarget::SoulCampfire),
+            FilterAction::Capture
+        );
+        assert_eq!(
+            filter_action(false, FilterTarget::SoulCampfire),
             FilterAction::NoEffect
         );
     }
@@ -1922,16 +2620,43 @@ mod tests {
         // The numbers a sneak pickup carries onto the returned item and reads
         // back on placing: FE buffer, countdown and block level, each clamped
         // to the range the machine itself validates everywhere else.
-        let snapshot = MachineSnapshot::new(999_999, 99, 999);
+        let snapshot = MachineSnapshot::new(C, 999_999, 99, 999);
         assert_eq!(snapshot.energy, CAPACITY);
         assert_eq!(snapshot.infusing, INFUSING_TICKS);
         assert_eq!(snapshot.infused, MAX_INFUSE);
-        let negative = MachineSnapshot::new(-1, -1, -1);
+        let negative = MachineSnapshot::new(C, -1, -1, -1);
         assert_eq!(negative.energy, 0);
         assert_eq!(negative.infusing, 0);
         assert_eq!(negative.infused, 0);
-        let exact = MachineSnapshot::new(600, 0, 0);
+        let exact = MachineSnapshot::new(C, 600, 0, 0);
         assert_eq!((exact.energy, exact.infusing, exact.infused), (600, 0, 0));
+    }
+
+    #[test]
+    fn slot_zero_admits_a_shard_and_nothing_else() {
+        assert_eq!(slot_admission(0, SlotContent::Shard), Some(true));
+        assert_eq!(slot_admission(0, SlotContent::Infusable), Some(false));
+        assert_eq!(slot_admission(0, SlotContent::Other), Some(false));
+    }
+
+    #[test]
+    fn slot_one_admits_an_infusable_machine_and_nothing_else() {
+        assert_eq!(slot_admission(1, SlotContent::Infusable), Some(true));
+        assert_eq!(slot_admission(1, SlotContent::Shard), Some(false));
+        assert_eq!(slot_admission(1, SlotContent::Other), Some(false));
+    }
+
+    #[test]
+    fn any_other_slot_keeps_the_engines_answer() {
+        assert_eq!(slot_admission(2, SlotContent::Shard), None);
+        assert_eq!(slot_admission(9, SlotContent::Other), None);
+    }
+
+    #[test]
+    fn the_target_slot_holds_one_machine_and_the_shard_slot_keeps_its_limit() {
+        assert_eq!(slot_stack_limit(0), None);
+        assert_eq!(slot_stack_limit(1), Some(1));
+        assert_eq!(slot_stack_limit(2), None);
     }
 
     #[test]
@@ -1950,6 +2675,135 @@ mod tests {
         assert_eq!(
             FilterData::default().capture_line(),
             "Filter captured Mode: Whitelist: nothing"
+        );
+    }
+
+    #[test]
+    fn the_screen_reads_the_block_behind_its_face() {
+        // Upstream `InformationScreenTileEntity` reads
+        // `getBlockPos().relative(orientation.getOpposite())`: the block behind
+        // the screen's face, so a west-facing screen reads its east neighbour.
+        assert_eq!(screen_neighbour([201, 101, 0], "west"), Some([202, 101, 0]));
+        assert_eq!(screen_neighbour([201, 101, 0], "east"), Some([200, 101, 0]));
+        assert_eq!(
+            screen_neighbour([201, 101, 0], "north"),
+            Some([201, 101, 1])
+        );
+        assert_eq!(
+            screen_neighbour([201, 101, 0], "south"),
+            Some([201, 101, -1])
+        );
+        assert_eq!(screen_neighbour([201, 101, 0], "up"), None);
+        assert_eq!(screen_neighbour([201, 101, 0], "junk"), None);
+    }
+
+    #[test]
+    fn a_screens_click_is_acted_on_at_the_block_behind_it() {
+        // Upstream `InformationScreenBlock.useWithoutItem` re-points the hit at
+        // `pos.relative(orientation.getOpposite())` and keeps the clicked face;
+        // the pin's use path needs the point on the acted block and an actor
+        // standing beside that face.
+        assert_eq!(
+            screen_forward([201, 101, 4], "east", [1, 0, 0]),
+            Some(ScreenForward {
+                pos: [200, 101, 4],
+                face: [1, 0, 0],
+                hit: [201.0, 101.5, 4.5],
+                eye: [202.0, 101.5, 4.5],
+                yaw: 90.0,
+                pitch: 0.0,
+            })
+        );
+        assert_eq!(
+            screen_forward([201, 101, 4], "west", [0, 1, 0]),
+            Some(ScreenForward {
+                pos: [202, 101, 4],
+                face: [0, 1, 0],
+                hit: [202.5, 102.0, 4.5],
+                eye: [202.5, 103.0, 4.5],
+                yaw: 0.0,
+                pitch: 90.0,
+            })
+        );
+        // A facing that is not horizontal, or a face that is not one axis, is refused.
+        assert_eq!(screen_forward([201, 101, 4], "up", [1, 0, 0]), None);
+        assert_eq!(screen_forward([201, 101, 4], "east", [0, 0, 0]), None);
+        assert_eq!(screen_forward([201, 101, 4], "east", [1, 1, 0]), None);
+        assert_eq!(screen_forward([201, 101, 4], "east", [2, 0, 0]), None);
+    }
+
+    #[test]
+    fn a_forwarded_click_ends_the_outer_one_unless_it_passed() {
+        assert!(ForwardedUse::Consumed.ends_click());
+        assert!(ForwardedUse::EffectBlocked.ends_click());
+        assert!(!ForwardedUse::Passed.ends_click());
+    }
+
+    #[test]
+    fn the_text_anchor_sits_in_front_of_each_face() {
+        // Just outside the thin panel, on the face the blockstate points, and
+        // the turn that makes the default +z-facing text face the player.
+        assert_eq!(screen_anchor("south"), Some(([0.5, 0.5, 1.001], 0.0)));
+        assert_eq!(screen_anchor("north"), Some(([0.5, 0.5, -0.001], 180.0)));
+        assert_eq!(screen_anchor("west"), Some(([-0.001, 0.5, 0.5], -90.0)));
+        assert_eq!(screen_anchor("east"), Some(([1.001, 0.5, 0.5], 90.0)));
+        assert_eq!(screen_anchor("up"), None);
+    }
+
+    #[test]
+    fn the_mode_toggles_between_power_and_graph_and_back() {
+        // The two display modes of upstream's `DefaultPowerInformationScreenInfo`:
+        // the power text and the graphical bar.
+        assert_eq!(ScreenMode::Power.name(), "power");
+        assert_eq!(ScreenMode::Graph.name(), "graph");
+        assert_eq!(ScreenMode::Power.toggled(), ScreenMode::Graph);
+        assert_eq!(ScreenMode::Graph.toggled(), ScreenMode::Power);
+        assert_eq!(ScreenMode::from_name("graph"), ScreenMode::Graph);
+        assert_eq!(ScreenMode::from_name("power"), ScreenMode::Power);
+        assert_eq!(ScreenMode::from_name("junk"), ScreenMode::Power);
+        assert_eq!(ScreenMode::default(), ScreenMode::Power);
+    }
+
+    #[test]
+    fn the_power_text_is_the_amount_over_the_capacity() {
+        let power = ScreenPower::new(600, 60_000);
+        assert_eq!(screen_power_text(Some(power)), "600/60000 FE");
+        assert_eq!(screen_power_text(None), "No power");
+    }
+
+    #[test]
+    fn the_bar_fraction_is_capped() {
+        let power = ScreenPower::new(600, 60_000);
+        assert!((screen_bar_fraction(Some(power)) - 0.01).abs() < 1e-6);
+        assert_eq!(screen_bar_fraction(None), 0.0);
+        let no_capacity = ScreenPower::new(5, 0);
+        assert_eq!(screen_bar_fraction(Some(no_capacity)), 0.0);
+        let over = ScreenPower::new(70_000, 60_000);
+        assert_eq!(screen_bar_fraction(Some(over)), 1.0);
+        let empty = ScreenPower::new(0, 60_000);
+        assert_eq!(screen_bar_fraction(Some(empty)), 0.0);
+    }
+
+    #[test]
+    fn the_harness_line_names_energy_capacity_and_mode() {
+        let power = ScreenPower::new(600, 60_000);
+        assert_eq!(
+            screen_line(
+                [201, 101, 0],
+                Some(power),
+                ScreenMode::Power,
+                724,
+                Some("7")
+            ),
+            "Information Screen at [201, 101, 0]: energy=600 capacity=60000 mode=power t=724 nonce=7"
+        );
+        assert_eq!(
+            screen_line([201, 101, 0], None, ScreenMode::Power, 724, None),
+            "Information Screen at [201, 101, 0]: energy=none capacity=none mode=power t=724"
+        );
+        assert_eq!(
+            screen_line([201, 101, 0], Some(power), ScreenMode::Graph, 0, None),
+            "Information Screen at [201, 101, 0]: energy=600 capacity=60000 mode=graph t=0"
         );
     }
 }

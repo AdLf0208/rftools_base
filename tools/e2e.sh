@@ -101,10 +101,12 @@
 #     empty display slot store nothing. A chest recapture then restores
 #     the captured entry exact so Q runs unchanged after it.
 #
-# SELFTEST=1 flips R's assertion (it requires the mode-toggle click to
+# SELFTEST_R=1 flips R's assertion (it requires the mode-toggle click to
 # have flipped nothing), proving the new-family leg can fail.
-# SELFTEST_S=1 flips S's assertion the same way (SELFTEST=1 already
-# fails at R, before S is reached).
+# SELFTEST_S=1 flips S's assertion the same way (SELFTEST_R=1 already
+# fails at R, before S is reached). The hosted workflow passes the generic
+# SELFTEST=1: it selects the newest phase's inversion (AJ, SELFTEST_S18)
+# so the hosted inverted leg proves the new family can fail.
 #
 #  T  the Filter Module GUI entry-add click (upstream
 #     `GuiFilterModule.slotClicked` on a filled slot): a click on a
@@ -205,18 +207,129 @@
 #
 # SELFTEST_S11=1 flips AC's capture assertion (it requires the
 # dispenser click to have captured nothing), proving the leg can fail.
+#
+#  AD the Filter Module capture from a dropper: a sneak click with
+#     the module held on a filled dropper captures its merged
+#     contents; the interact reply is quoted and must report ok
+#     before the capture is asserted.
+#
+# SELFTEST_S12=1 flips AD's capture assertion (it requires the
+# dropper click to have captured nothing), proving the leg can fail.
+#
+#  AE the Filter Module capture from a furnace: a sneak click with
+#     the module held on a filled furnace (nothing feeding it and no
+#     fuel, so its snapshot is stable) captures its merged contents;
+#     the interact reply is quoted and must report ok before the
+#     capture is asserted.
+#
+# SELFTEST_S13=1 flips AE's capture assertion (it requires the
+# furnace click to have captured nothing), proving the leg can fail.
+#
+#  AF the Filter Module capture from a brewing stand: a sneak click
+#     with the module held on a filled stand (no fuel, so nothing
+#     brews and the snapshot is stable) captures its merged contents;
+#     the interact reply is quoted and must report ok before the
+#     capture is asserted.
+#
+# SELFTEST_S14=1 flips AF's capture assertion (it requires the stand
+# click to have captured nothing), proving the leg can fail.
+#
+#  AG the Filter Module capture from a crafter: a sneak click with
+#     the module held on a filled crafter captures its merged
+#     contents; the interact reply is quoted and must report ok
+#     before the capture is asserted.
+#
+# SELFTEST_S15=1 flips AG's capture assertion (it requires the
+# crafter click to have captured nothing), proving the leg can fail.
+#
+#  AH the Filter Module capture from a campfire: a sneak click with
+#     the module held on a filled, unlit campfire captures its merged
+#     contents (a campfire has no menu, so its persisted Items list
+#     is read back with data get block before and after); the
+#     interact reply is quoted and must report ok before the
+#     capture is asserted.
+#
+# SELFTEST_S16=1 flips AH's capture assertion (it requires the
+# campfire click to have captured nothing), proving the leg can fail.
+#
+#  AI the Filter Module capture from a soul campfire: measured in
+#     game (probe run 49593856454) to persist as minecraft:campfire
+#     with the same Slot-keyed Items list; a sneak click with the
+#     module held on a filled, unlit soul campfire captures its
+#     merged contents, interact reply quoted ok:true first.
+#
+# SELFTEST_S17=1 flips AI's capture assertion (it requires the soul
+# campfire click to have captured nothing), proving the leg can fail.
+#
+# SELFTEST_S18=1 flips AJ's dirt-refusal assertion (it requires the dirt
+# shift-click into the machine menu to have been admitted).
+#
+#  AK the machine config file (upstream `MachineInfuserConfiguration`, the
+#     `[infuser]` server config): the game writes
+#     config/rftoolsbase-server.toml with the four upstream defaults and
+#     /rftoolsbase config reads them back exact; at block level 64 a shard
+#     infuses for 525 FE under the default maxInfuse 256; the game is
+#     relaunched on the same file rewritten with maxInfuse = 64 and the
+#     same level-64 shard is refused (600 FE and the shard stay, the item
+#     stays 64) -- the differential; a third launch with a malformed file
+#     ([infuser unterminated, maxInfuse = banana) falls back to the
+#     defaults and the level-64 shard infuses again. (An external edit was
+#     measured not to fire config_reloading in run 49961298372, so each
+#     value is proven at launch; the relaunches use fresh world names.)
+#
+# SELFTEST_S19=1 flips AK's capped-refusal assertion (it requires the
+# level-64 shard to have been admitted under maxInfuse 64).
+#
+#  AL the config reload (the pin's once-a-second config poll): the external
+#     edit first - the file is rewritten by the shell and the readout must
+#     show maxInfuse=64 within the polls (the 0.2.29 no-op was a newest-first
+#     chat read, not a missing reload). Then a write through the mod's own
+#     checked ConfigFiles service (`/rftoolsbase config set maxInfuse 32`, op
+#     level 2) must reload live: /rftoolsbase config reads maxInfuse=32 back
+#     and the machine, holding a level-64 shard clamped to 32, refuses the
+#     shard with 600 FE and the shard still there.
+#
+# SELFTEST_S20=1 flips AL's service-write assertion (it requires the write
+# NOT to have reloaded).
+#
+#  AM the information screen's dynamic readout (upstream
+#     `InformationScreenTileEntity` + `DefaultPowerInformationScreenInfo`):
+#     a screen at [201,101,4] facing west (facing=west) reads its east
+#     neighbour, the machine_infuser at [202,101,4] holding 600 FE, and
+#     /rftoolsbase screen prints the synced block entity data exact
+#     (energy=600 capacity=60000 mode=power); the same screen against a
+#     plain stone neighbour reads energy=none (the differential); a wrench
+#     click on the screen toggles the display mode power -> graph -> power
+#     (parsed from the same synced data). Offscreen screenshots of both
+#     modes are taken for the read-open corroboration.
+#
+# SELFTEST_S21=1 flips AM's energy assertion (it requires the screen NOT to
+# read 600 FE from the facing machine).
+#
+#  AN the information screen's click passes to the block behind it (upstream
+#     `InformationScreenBlock.useWithoutItem`): an empty-hand click on a
+#     screen at [201,101,12] facing east toggles the lever at [200,101,12]
+#     (powered=false -> true) through the actor the pin's use path runs for;
+#     a direct click on the lever toggles it back (the control that the lever
+#     is real), and the same click on the screen with stone behind changes
+#     nothing (the no-effect control). A chest behind a screen opens its menu
+#     for the player (the actor cannot open it, the screen's tick does).
+#
+# SELFTEST_S22=1 flips AN's lever assertion (it requires the lever NOT to
+# have toggled).
 set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFB_DEBUG:-}" ] || set -x
 
 CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
 PORT=$CLONE/ports/rftoolsbase
-PIN_BIN=$CLONE/ports/_shared/bin/horizon-7ec3f5b
+PIN_BIN=$CLONE/ports/_shared/bin/horizon-ee172b7
 CTL=${CTL:-$PIN_BIN/horizon-ctl}
 GAME=${GAME:-$PORT/target/horizon-cargo/fast/horizon-client}
-RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
+RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.4.1}}
 SOCK=${SOCK:-${E2E_TMP:-/tmp/opencode}/rftoolsbase-e2e.sock}
 SELFTEST=${SELFTEST:-0}
+SELFTEST_R=${SELFTEST_R:-0}
 SELFTEST_S=${SELFTEST_S:-0}
 SELFTEST_S2=${SELFTEST_S2:-0}
 SELFTEST_S3=${SELFTEST_S3:-0}
@@ -228,6 +341,20 @@ SELFTEST_S8=${SELFTEST_S8:-0}
 SELFTEST_S9=${SELFTEST_S9:-0}
 SELFTEST_S10=${SELFTEST_S10:-0}
 SELFTEST_S11=${SELFTEST_S11:-0}
+SELFTEST_S12=${SELFTEST_S12:-0}
+SELFTEST_S13=${SELFTEST_S13:-0}
+SELFTEST_S14=${SELFTEST_S14:-0}
+SELFTEST_S15=${SELFTEST_S15:-0}
+SELFTEST_S16=${SELFTEST_S16:-0}
+SELFTEST_S17=${SELFTEST_S17:-0}
+SELFTEST_S18=${SELFTEST_S18:-0}
+SELFTEST_S19=${SELFTEST_S19:-0}
+SELFTEST_S20=${SELFTEST_S20:-0}
+SELFTEST_S21=${SELFTEST_S21:-0}
+SELFTEST_S22=${SELFTEST_S22:-0}
+# The hosted workflow passes the generic SELFTEST=1; it selects the newest
+# phase's inversion (AN) so the hosted inverted leg proves the new family.
+if [ "$SELFTEST" = 1 ]; then SELFTEST_S22=1; fi
 KEEP=${KEEP:-0}
 WORLD=RFToolsBaseE2E
 X0=200
@@ -338,8 +465,17 @@ place_machine() { # place_machine X Y Z
     local aim reply
     aim=$(ctl look-at-block "$x" $((y - 1)) "$z" up 2>&1) \
         || fail "cannot aim at the floor under $x,$y,$z: $aim"
-    reply=$(ctl place "$x" "$y" "$z" --item "$BLOCK" 2>&1) \
-        || fail "ctl place at $x,$y,$z failed: $(tr -d '\n' <<<"$reply" | cut -c1-300)"
+    if ! reply=$(ctl place "$x" "$y" "$z" --item "$BLOCK" 2>&1); then
+        # A wandering mob in the target cell blocks a placement (measured in
+        # other ports; the End spawns endermen): clear it there and retry once.
+        echo "  place at $x,$y,$z failed once ($(tr -d '\n' <<<"$reply" | cut -c1-200)); clearing entities and retrying" >&2
+        ctl command "execute in minecraft:the_end run kill @e[type=!player,x=$x,y=$y,z=$z,distance=..3]" >/dev/null
+        ctl wait 6 >/dev/null
+        ctl look-at-block "$x" $((y - 1)) "$z" up >/dev/null
+        ctl wait 2 >/dev/null
+        reply=$(ctl place "$x" "$y" "$z" --item "$BLOCK" 2>&1) \
+            || fail "ctl place at $x,$y,$z failed: $(tr -d '\n' <<<"$reply" | cut -c1-300)"
+    fi
     ctl wait 6 >/dev/null
     local name
     name=$(block_name "$x" "$y" "$z")
@@ -687,7 +823,7 @@ SCREEN_NAME=$(jq -r '.name // .block // empty' <<<"$SCREEN_JSON")
 [ "$SCREEN_NAME" = "rftoolsbase:information_screen" ] \
     || fail "the information_screen did not place/read back as rftoolsbase:information_screen (got '$SCREEN_NAME')"
 SCREEN_STATE=$(jq -r '.state // empty' <<<"$SCREEN_JSON")
-SCREEN_FACING=$(jq -r '(.state // "" | capture("facing=(?<f>[a-z]+)")?.f) // .properties.facing // empty' <<<"$SCREEN_JSON")
+SCREEN_FACING=$(jq -r '(.state // "" | try (match("facing=([a-z]+)") | .captures[0].string) catch empty) // .properties.facing // empty' <<<"$SCREEN_JSON")
 echo "  parsed screen state: '$SCREEN_STATE' facing: '$SCREEN_FACING'"
 case "$SCREEN_FACING" in
     north|south|east|west) ;;
@@ -731,7 +867,7 @@ B_ENERGY=$ENERGY; B_INFUSING=$INFUSING; B_BLOCK=$BLOCK_INFUSED
 B_SHARD_COUNT=$SHARD_COUNT; B_TARGET_COUNT=$TARGET_COUNT; B_TARGET_LEVEL=$TARGET_LEVEL
 BEFORE_JSON=$(ctl block "$SX" 101 0)
 BEFORE_STATE=$(jq -r '.state // empty' <<<"$BEFORE_JSON")
-BEFORE_FACING=$(jq -r '(.state // "" | capture("facing=(?<f>[a-z]+)")?.f) // empty' <<<"$BEFORE_JSON")
+BEFORE_FACING=$(jq -r '(.state // "" | try (match("facing=([a-z]+)") | .captures[0].string) catch empty) // empty' <<<"$BEFORE_JSON")
 case "$BEFORE_FACING" in
     north) EXPECT_FACING=east ;;
     east) EXPECT_FACING=south ;;
@@ -746,7 +882,7 @@ ctl interact "$SX" 101 0 up >/dev/null || fail "the wrench right-click on the ma
 ctl wait 8 >/dev/null
 AFTER_JSON=$(ctl block "$SX" 101 0)
 AFTER_STATE=$(jq -r '.state // empty' <<<"$AFTER_JSON")
-AFTER_FACING=$(jq -r '(.state // "" | capture("facing=(?<f>[a-z]+)")?.f) // empty' <<<"$AFTER_JSON")
+AFTER_FACING=$(jq -r '(.state // "" | try (match("facing=([a-z]+)") | .captures[0].string) catch empty) // empty' <<<"$AFTER_JSON")
 echo "  after wrench on machine: state '$AFTER_STATE' (expected facing=$EXPECT_FACING)"
 [ "$(jq -r '.name // .block // empty' <<<"$AFTER_JSON")" = "$BLOCK" ] \
     || fail "the machine block changed id under the wrench: $AFTER_JSON"
@@ -1135,7 +1271,7 @@ echo "  parsed capture slots: $CAPTURE_FILLED"
     || fail "the capture screen title is '$CAPTURE_TITLE', expected 'Mode: Whitelist (2 entries)'"
 [ "$CAPTURE_FILLED" = '[{"slot":300,"item":"minecraft:diamond","count":1},{"slot":301,"item":"minecraft:emerald","count":1}]' ] \
     || fail "the capture screen slots are $CAPTURE_FILLED, expected the two distinct ids count-1"
-SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-screen.png"
+SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-screen.png"
 ctl screenshot "$SHOT" >/dev/null 2>&1 || echo "  (screenshot refused: $SHOT)"
 echo "  capture screenshot: $SHOT"
 CAPTURE_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -m1 "Filter captured" || true)
@@ -1247,8 +1383,8 @@ R_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsb
 echo "  filter entry after the mode toggle (parsed): $R_AFTER"
 R_EXPECTED_BLACK="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"}],mode:\\\"Blacklist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 echo "  filter entry expected after the toggle (parsed): $R_EXPECTED_BLACK"
-if [ "$SELFTEST" = 1 ]; then
-    echo "(selftest: asserting the mode-toggle click flipped nothing)"
+if [ "$SELFTEST_R" = 1 ]; then
+    echo "(selftest_r: asserting the mode-toggle click flipped nothing)"
     [ "$R_AFTER" != "$R_EXPECTED_BLACK" ] \
         || fail "SELFTEST: the GUI mode toggle flipped the held module to Blacklist, so the assertion is alive (observed $R_AFTER)"
 fi
@@ -1262,7 +1398,7 @@ R_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter mode: Blacklist" |
 echo "  parsed toggle line: '$R_LINE'"
 [ "$R_LINE" = "Filter mode: Blacklist" ] \
     || fail "the toggle line is '$R_LINE'"
-R_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-toggle-screen.png"
+R_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-toggle-screen.png"
 ctl screenshot "$R_SHOT" >/dev/null 2>&1 || echo "  (toggle screenshot refused: $R_SHOT)"
 echo "  toggle screenshot: $R_SHOT"
 ctl click-slot 326 >/dev/null || fail "the toggle-back click failed"
@@ -1324,7 +1460,7 @@ S_FILLED1=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != nu
 echo "  view slots after the removal (parsed): $S_FILLED1"
 [ "$S_FILLED1" = '[{"slot":300,"item":"minecraft:diamond","count":1}]' ] \
     || fail "the view slots after the removal are $S_FILLED1"
-S_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-remove-screen.png"
+S_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-remove-screen.png"
 ctl screenshot "$S_SHOT" >/dev/null 2>&1 || echo "  (remove screenshot refused: $S_SHOT)"
 echo "  remove screenshot: $S_SHOT"
 ctl click-slot 301 >/dev/null || fail "the second entry-slot click failed"
@@ -1374,7 +1510,7 @@ echo "  view slots after the add click (parsed): $T_FILLED1"
     || fail "the view slots after the add click are $T_FILLED1"
 T_EM_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "minecraft:emerald")]')
 echo "  player emerald stacks after the add click (parsed, cursor measurement): $T_EM_AFTER"
-T_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-add-screen.png"
+T_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-add-screen.png"
 ctl screenshot "$T_SHOT" >/dev/null 2>&1 || echo "  (add screenshot refused: $T_SHOT)"
 echo "  add screenshot: $T_SHOT"
 echo "== T empty control: an empty player-slot click on the captured module stores nothing =="
@@ -1393,43 +1529,44 @@ echo "  view title after the empty player click (parsed): '$T_TITLE2'"
 [ "$T_TITLE2" = "Mode: Whitelist (2 entries)" ] \
     || fail "the view title after the empty player click is '$T_TITLE2'"
 echo "  add done: emerald player click merged exactly x5 (component, title, line and slots), empty player click inert exact"
-echo "== U: filter GUI sneak-click adds the clicked item's tag (redstone -> #minecraft:trim_materials) =="
-ctl give minecraft:redstone 4 >/dev/null || fail "giving the redstone stack for the tag click failed"
+echo "== U: filter GUI sneak-click adds the clicked item's tag (anvil -> #minecraft:anvil) =="
+ctl give minecraft:redstone 4 >/dev/null || fail "giving the redstone stack for the plain differential failed"
+ctl give minecraft:anvil 1 >/dev/null || fail "giving the anvil stack for the tag click failed"
 ctl wait 6 >/dev/null
-U_RED_BEFORE=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "minecraft:redstone")]')
-echo "  player redstone stacks before the tag click (parsed): $U_RED_BEFORE"
-[ "$U_RED_BEFORE" != "[]" ] \
-    || fail "no redstone stack in the player inventory for the tag click: $(ctl inventory | jq -c '{hotbar,main}')"
-U_RED_SLOT=$(ctl screen | jq -r '[.slots[] | select(.slot < 300 and .item == "minecraft:redstone")] | first | .slot // -1')
-echo "  parsed redstone player screen slot: $U_RED_SLOT"
-[ "$U_RED_SLOT" != "-1" ] \
-    || fail "no redstone player screen slot in the open view: $(ctl screen | jq -c '[.slots[]? | select(.slot < 300) | {slot, item}]')"
-ctl click-slot "$U_RED_SLOT" shift >/dev/null || fail "the sneak tag click failed"
+U_TAG_BEFORE=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "minecraft:anvil")]')
+echo "  player anvil stacks before the tag click (parsed): $U_TAG_BEFORE"
+[ "$U_TAG_BEFORE" != "[]" ] \
+    || fail "no anvil stack in the player inventory for the tag click: $(ctl inventory | jq -c '{hotbar,main}')"
+U_TAG_SLOT=$(ctl screen | jq -r '[.slots[] | select(.slot < 300 and .item == "minecraft:anvil")] | first | .slot // -1')
+echo "  parsed anvil player screen slot: $U_TAG_SLOT"
+[ "$U_TAG_SLOT" != "-1" ] \
+    || fail "no anvil player screen slot in the open view: $(ctl screen | jq -c '[.slots[]? | select(.slot < 300) | {slot, item}]')"
+ctl click-slot "$U_TAG_SLOT" shift >/dev/null || fail "the sneak tag click failed"
 ctl wait 8 >/dev/null
 U_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after the tag click (parsed): $U_AFTER"
-U_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+U_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:anvil\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 echo "  filter entry expected after the tag click (parsed): $U_EXPECTED"
 if [ "$SELFTEST_S3" = 1 ]; then
     echo "(selftest_s3: asserting the sneak tag click added no tag)"
     [ "$U_AFTER" != "$U_EXPECTED" ] \
-        || fail "SELFTEST: the GUI sneak tag click added #minecraft:trim_materials to the held module, so the assertion is alive (observed $U_AFTER)"
+        || fail "SELFTEST: the GUI sneak tag click added #minecraft:anvil to the held module, so the assertion is alive (observed $U_AFTER)"
 fi
 [ "$U_AFTER" = "$U_EXPECTED" ] \
-    || fail "the sneak tag click did not append exactly #minecraft:trim_materials x1: got $U_AFTER, expected $U_EXPECTED"
+    || fail "the sneak tag click did not append exactly #minecraft:anvil x1: got $U_AFTER, expected $U_EXPECTED"
 U_TITLE1=$(ctl screen | screen_title)
 echo "  view title after the tag click (parsed): '$U_TITLE1'"
 [ "$U_TITLE1" = "Mode: Whitelist (3 entries)" ] \
     || fail "the view title after the tag click is '$U_TITLE1', expected 'Mode: Whitelist (3 entries)'"
-U_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter entry added: #minecraft:trim_materials" | head -1 || true)
+U_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter entry added: #minecraft:anvil" | head -1 || true)
 echo "  parsed tag line: '$U_LINE'"
-[ "$U_LINE" = "Filter entry added: #minecraft:trim_materials" ] \
+[ "$U_LINE" = "Filter entry added: #minecraft:anvil" ] \
     || fail "the tag line is '$U_LINE'"
 U_FILLED1=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
 echo "  view slots after the tag click (parsed): $U_FILLED1"
 [ "$U_FILLED1" = '[{"slot":300,"item":"minecraft:diamond","count":1},{"slot":301,"item":"minecraft:emerald","count":1}]' ] \
     || fail "the view slots after the tag click are $U_FILLED1 (tag entries render no stack)"
-U_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-tag-screen.png"
+U_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-tag-screen.png"
 ctl screenshot "$U_SHOT" >/dev/null 2>&1 || echo "  (tag screenshot refused: $U_SHOT)"
 echo "  tag screenshot: $U_SHOT"
 echo "== U plain differential: a plain click on the same redstone slot adds the stack as in T =="
@@ -1443,7 +1580,7 @@ ctl click-slot "$U_RED_SLOT2" >/dev/null || fail "the plain redstone add click f
 ctl wait 8 >/dev/null
 U_PLAIN_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after the plain click (parsed): $U_PLAIN_AFTER"
-U_PLAIN_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+U_PLAIN_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 echo "  filter entry expected after the plain click (parsed): $U_PLAIN_EXPECTED"
 [ "$U_PLAIN_AFTER" = "$U_PLAIN_EXPECTED" ] \
     || fail "the plain click did not append exactly redstone x4 after the tag entry: got $U_PLAIN_AFTER, expected $U_PLAIN_EXPECTED"
@@ -1474,13 +1611,13 @@ U_TITLE3=$(ctl screen | screen_title)
 echo "  view title after the sneak empty click (parsed): '$U_TITLE3'"
 [ "$U_TITLE3" = "Mode: Whitelist (4 entries)" ] \
     || fail "the view title after the sneak empty click is '$U_TITLE3'"
-echo "  tag done: sneak click appended exactly #minecraft:trim_materials x1 (component, title, line exact), plain click appended redstone x4 as in T, sneak empty click inert exact"
+echo "  tag done: sneak click appended exactly #minecraft:anvil x1 (component, title, line exact), plain click appended redstone x4 as in T, sneak empty click inert exact"
 echo "== V: filter GUI damage toggle (damage slot on, then back exact) =="
 ctl click-slot 325 >/dev/null || fail "the damage toggle-on click failed"
 ctl wait 8 >/dev/null
 V_ON_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after damage on (parsed): $V_ON_AFTER"
-V_ON_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{damage:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+V_ON_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{damage:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 echo "  filter entry expected after damage on (parsed): $V_ON_EXPECTED"
 if [ "$SELFTEST_S4" = 1 ]; then
     echo "(selftest_s4: asserting the damage click flipped nothing)"
@@ -1497,7 +1634,7 @@ V_LINE_ON=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter damage mode: ma
 echo "  parsed damage-on line: '$V_LINE_ON'"
 [ "$V_LINE_ON" = "Filter damage mode: match" ] \
     || fail "the damage-on line is '$V_LINE_ON'"
-V_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-damage-screen.png"
+V_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-damage-screen.png"
 ctl screenshot "$V_SHOT" >/dev/null 2>&1 || echo "  (damage screenshot refused: $V_SHOT)"
 echo "  damage screenshot: $V_SHOT"
 ctl click-slot 325 >/dev/null || fail "the damage toggle-back click failed"
@@ -1520,7 +1657,7 @@ ctl click-slot 324 >/dev/null || fail "the components toggle-on click failed"
 ctl wait 8 >/dev/null
 W_ON_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after components on (parsed): $W_ON_AFTER"
-W_ON_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{components:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+W_ON_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{components:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 echo "  filter entry expected after components on (parsed): $W_ON_EXPECTED"
 if [ "$SELFTEST_S5" = 1 ]; then
     echo "(selftest_s5: asserting the components click flipped nothing)"
@@ -1537,7 +1674,7 @@ W_LINE_ON=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter component mode:
 echo "  parsed components-on line: '$W_LINE_ON'"
 [ "$W_LINE_ON" = "Filter component mode: match" ] \
     || fail "the components-on line is '$W_LINE_ON'"
-W_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-components-screen.png"
+W_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-components-screen.png"
 ctl screenshot "$W_SHOT" >/dev/null 2>&1 || echo "  (components screenshot refused: $W_SHOT)"
 echo "  components screenshot: $W_SHOT"
 echo "== W preservation: a damage toggle round-trip keeps components exact =="
@@ -1545,7 +1682,7 @@ ctl click-slot 325 >/dev/null || fail "the preservation damage-on click failed"
 ctl wait 8 >/dev/null
 W_BOTH=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry with both flags (parsed): $W_BOTH"
-W_BOTH_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{components:1b,damage:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+W_BOTH_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{components:1b,damage:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 [ "$W_BOTH" = "$W_BOTH_EXPECTED" ] \
     || fail "damage-on beside components did not carry both flags exact: got $W_BOTH, expected $W_BOTH_EXPECTED"
 ctl click-slot 325 >/dev/null || fail "the preservation damage-back click failed"
@@ -1560,7 +1697,7 @@ ctl click-slot 301 >/dev/null || fail "the preservation emerald-remove click fai
 ctl wait 8 >/dev/null
 W_REMOVED=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after the remove (parsed): $W_REMOVED"
-W_REMOVED_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{components:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+W_REMOVED_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{components:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 [ "$W_REMOVED" = "$W_REMOVED_EXPECTED" ] \
     || fail "the remove did not keep components:1b with emerald gone exact: got $W_REMOVED, expected $W_REMOVED_EXPECTED"
 W_TITLE_REMOVED=$(ctl screen | screen_title)
@@ -1572,7 +1709,7 @@ ctl click-slot 324 >/dev/null || fail "the components toggle-back click failed"
 ctl wait 8 >/dev/null
 W_OFF_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after components back (parsed): $W_OFF_AFTER"
-W_OFF_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+W_OFF_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 [ "$W_OFF_AFTER" = "$W_OFF_EXPECTED" ] \
     || fail "the components toggle-back did not drop exactly the flag: got $W_OFF_AFTER, expected $W_OFF_EXPECTED"
 W_LINE_OFF=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter component mode: ignore" | head -1 || true)
@@ -1585,7 +1722,7 @@ ctl click-slot 323 >/dev/null || fail "the mod toggle-on click failed"
 ctl wait 8 >/dev/null
 X_ON_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after mod on (parsed): $X_ON_AFTER"
-X_ON_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+X_ON_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 echo "  filter entry expected after mod on (parsed): $X_ON_EXPECTED"
 if [ "$SELFTEST_S6" = 1 ]; then
     echo "(selftest_s6: asserting the mod click flipped nothing)"
@@ -1602,7 +1739,7 @@ X_LINE_ON=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter mod mode: match
 echo "  parsed mod-on line: '$X_LINE_ON'"
 [ "$X_LINE_ON" = "Filter mod mode: match" ] \
     || fail "the mod-on line is '$X_LINE_ON'"
-X_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-mod-screen.png"
+X_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-mod-screen.png"
 ctl screenshot "$X_SHOT" >/dev/null 2>&1 || echo "  (mod screenshot refused: $X_SHOT)"
 echo "  mod screenshot: $X_SHOT"
 echo "== X preservation: damage and components round-trips keep mod exact =="
@@ -1610,7 +1747,7 @@ ctl click-slot 325 >/dev/null || fail "the preservation damage-on click failed"
 ctl wait 8 >/dev/null
 X_DMG=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry with damage+mod (parsed): $X_DMG"
-X_DMG_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{damage:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+X_DMG_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{damage:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 [ "$X_DMG" = "$X_DMG_EXPECTED" ] \
     || fail "damage-on beside mod did not carry both flags exact: got $X_DMG, expected $X_DMG_EXPECTED"
 ctl click-slot 325 >/dev/null || fail "the preservation damage-back click failed"
@@ -1622,7 +1759,7 @@ ctl click-slot 324 >/dev/null || fail "the preservation components-on click fail
 ctl wait 8 >/dev/null
 X_COMP=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry with components+mod (parsed): $X_COMP"
-X_COMP_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{components:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+X_COMP_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{components:1b,items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 [ "$X_COMP" = "$X_COMP_EXPECTED" ] \
     || fail "components-on beside mod did not carry both flags exact: got $X_COMP, expected $X_COMP_EXPECTED"
 ctl click-slot 324 >/dev/null || fail "the preservation components-back click failed"
@@ -1640,7 +1777,7 @@ ctl click-slot "$X_EM_SLOT" >/dev/null || fail "the preservation emerald-add cli
 ctl wait 8 >/dev/null
 X_ADDED=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after the add (parsed): $X_ADDED"
-X_ADDED_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"},{count:5,id:\\\"minecraft:emerald\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+X_ADDED_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"},{count:5,id:\\\"minecraft:emerald\\\"}],mod:1b,mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 [ "$X_ADDED" = "$X_ADDED_EXPECTED" ] \
     || fail "the add did not keep mod:1b with emerald appended exact: got $X_ADDED, expected $X_ADDED_EXPECTED"
 X_TITLE_ADDED=$(ctl screen | screen_title)
@@ -1652,7 +1789,7 @@ ctl click-slot 323 >/dev/null || fail "the mod toggle-back click failed"
 ctl wait 8 >/dev/null
 X_OFF_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after mod back (parsed): $X_OFF_AFTER"
-X_OFF_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"},{count:5,id:\\\"minecraft:emerald\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+X_OFF_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:5,id:\\\"minecraft:diamond\\\"},{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"},{count:5,id:\\\"minecraft:emerald\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 [ "$X_OFF_AFTER" = "$X_OFF_EXPECTED" ] \
     || fail "the mod toggle-back did not drop exactly the flag: got $X_OFF_AFTER, expected $X_OFF_EXPECTED"
 X_LINE_OFF=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter mod mode: ignore" | head -1 || true)
@@ -1665,7 +1802,7 @@ ctl click-slot 300 shift >/dev/null || fail "the diamond expand click failed"
 ctl wait 8 >/dev/null
 Y_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after the expand (parsed): $Y_AFTER"
-Y_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:1,id:\\\"#minecraft:trim_materials\\\"},{count:4,id:\\\"minecraft:redstone\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:beacon_payment_items\\\"},{count:1,id:\\\"#minecraft:diamond_tool_materials\\\"},{count:1,id:\\\"#minecraft:repairs_diamond_armor\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+Y_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:1,id:\\\"#minecraft:anvil\\\"},{count:4,id:\\\"minecraft:redstone\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#c:gems\\\"},{count:1,id:\\\"#c:gems/diamond\\\"},{count:1,id:\\\"#minecraft:beacon_payment_items\\\"},{count:1,id:\\\"#minecraft:diamond_tool_materials\\\"},{count:1,id:\\\"#minecraft:repairs_diamond_armor\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 echo "  filter entry expected after the expand (parsed): $Y_EXPECTED"
 if [ "$SELFTEST_S7" = 1 ]; then
     echo "(selftest_s7: asserting the expand click kept the diamond entry)"
@@ -1676,13 +1813,13 @@ fi
     || fail "the expand click did not replace diamond by its deduped tags exact: got $Y_AFTER, expected $Y_EXPECTED"
 Y_TITLE=$(ctl screen | screen_title)
 echo "  view title after the expand (parsed): '$Y_TITLE'"
-[ "$Y_TITLE" = "Mode: Whitelist (6 entries)" ] \
-    || fail "the view title after the expand is '$Y_TITLE', expected 'Mode: Whitelist (6 entries)'"
-Y_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter entry expanded: minecraft:diamond -> #minecraft:beacon_payment_items, #minecraft:diamond_tool_materials, #minecraft:repairs_diamond_armor" | head -1 || true)
+[ "$Y_TITLE" = "Mode: Whitelist (9 entries)" ] \
+    || fail "the view title after the expand is '$Y_TITLE', expected 'Mode: Whitelist (9 entries)'"
+Y_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter entry expanded: minecraft:diamond -> #c:gems, #c:gems/diamond, #minecraft:beacon_payment_items, #minecraft:diamond_tool_materials, #minecraft:repairs_diamond_armor, #minecraft:trim_materials" | head -1 || true)
 echo "  parsed expand line: '$Y_LINE'"
-[ "$Y_LINE" = "Filter entry expanded: minecraft:diamond -> #minecraft:beacon_payment_items, #minecraft:diamond_tool_materials, #minecraft:repairs_diamond_armor" ] \
+[ "$Y_LINE" = "Filter entry expanded: minecraft:diamond -> #c:gems, #c:gems/diamond, #minecraft:beacon_payment_items, #minecraft:diamond_tool_materials, #minecraft:repairs_diamond_armor, #minecraft:trim_materials" ] \
     || fail "the expand line is '$Y_LINE'"
-Y_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-expand-screen.png"
+Y_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-expand-screen.png"
 ctl screenshot "$Y_SHOT" >/dev/null 2>&1 || echo "  (expand screenshot refused: $Y_SHOT)"
 echo "  expand screenshot: $Y_SHOT"
 echo "== Y plain differential: a plain click on the same slot still removes as in S =="
@@ -1690,16 +1827,16 @@ ctl click-slot 300 >/dev/null || fail "the plain remove click after expand faile
 ctl wait 8 >/dev/null
 Y_PLAIN_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
 echo "  filter entry after the plain click (parsed): $Y_PLAIN_AFTER"
-Y_PLAIN_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:4,id:\\\"minecraft:redstone\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#minecraft:beacon_payment_items\\\"},{count:1,id:\\\"#minecraft:diamond_tool_materials\\\"},{count:1,id:\\\"#minecraft:repairs_diamond_armor\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+Y_PLAIN_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:4,id:\\\"minecraft:redstone\\\"},{count:5,id:\\\"minecraft:emerald\\\"},{count:1,id:\\\"#c:gems\\\"},{count:1,id:\\\"#c:gems/diamond\\\"},{count:1,id:\\\"#minecraft:beacon_payment_items\\\"},{count:1,id:\\\"#minecraft:diamond_tool_materials\\\"},{count:1,id:\\\"#minecraft:repairs_diamond_armor\\\"},{count:1,id:\\\"#minecraft:trim_materials\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
 [ "$Y_PLAIN_AFTER" = "$Y_PLAIN_EXPECTED" ] \
     || fail "the plain click did not remove exactly the first entry as in S: got $Y_PLAIN_AFTER, expected $Y_PLAIN_EXPECTED"
 Y_TITLE_PLAIN=$(ctl screen | screen_title)
 echo "  view title after the plain click (parsed): '$Y_TITLE_PLAIN'"
-[ "$Y_TITLE_PLAIN" = "Mode: Whitelist (5 entries)" ] \
-    || fail "the view title after the plain click is '$Y_TITLE_PLAIN', expected 'Mode: Whitelist (5 entries)'"
-Y_PLAIN_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter entry removed: #minecraft:trim_materials" | head -1 || true)
+[ "$Y_TITLE_PLAIN" = "Mode: Whitelist (8 entries)" ] \
+    || fail "the view title after the plain click is '$Y_TITLE_PLAIN', expected 'Mode: Whitelist (8 entries)'"
+Y_PLAIN_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter entry removed: #minecraft:anvil" | head -1 || true)
 echo "  parsed plain remove line: '$Y_PLAIN_LINE'"
-[ "$Y_PLAIN_LINE" = "Filter entry removed: #minecraft:trim_materials" ] \
+[ "$Y_PLAIN_LINE" = "Filter entry removed: #minecraft:anvil" ] \
     || fail "the plain remove line is '$Y_PLAIN_LINE'"
 echo "== Y tag-entry inert: a sneak click on a tag entry expands nothing =="
 ctl click-slot 302 shift >/dev/null || fail "the tag-entry expand click failed"
@@ -1710,7 +1847,7 @@ echo "  filter entry after the tag-entry expand click (parsed): $Y_INERT_AFTER"
     || fail "expanding a tag entry changed the entry: before $Y_PLAIN_AFTER, after $Y_INERT_AFTER"
 Y_TITLE_INERT=$(ctl screen | screen_title)
 echo "  view title after the tag-entry expand click (parsed): '$Y_TITLE_INERT'"
-[ "$Y_TITLE_INERT" = "Mode: Whitelist (5 entries)" ] \
+[ "$Y_TITLE_INERT" = "Mode: Whitelist (8 entries)" ] \
     || fail "the view title after the tag-entry expand click is '$Y_TITLE_INERT'"
 echo "  expand done: sneak click replaced diamond by its deduped tags exact (component, title, line exact), plain click still removes as in S, tag-entry and fresh expands inert exact"
 echo "== Z: sneak-click a filled barrel captures its merged contents =="
@@ -1738,7 +1875,12 @@ ctl interact "$BARREL_X" 101 "$CHEST_Z" west >/dev/null || fail "the plain barre
 ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
     || fail "the barrel read opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
 ctl wait 3 >/dev/null
-Z_CONTENTS_BEFORE=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+Z_CONTENTS_BEFORE=""
+for _try in 1 2 3 4 5 6 7 8; do
+    Z_CONTENTS_BEFORE=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+    [ "$Z_CONTENTS_BEFORE" = '[{"slot":300,"item":"minecraft:gold_ingot","count":7},{"slot":301,"item":"minecraft:iron_ingot","count":2}]' ] && break
+    ctl wait 3 >/dev/null
+done
 echo "  barrel contents before capture (parsed): $Z_CONTENTS_BEFORE"
 [ "$Z_CONTENTS_BEFORE" = '[{"slot":300,"item":"minecraft:gold_ingot","count":7},{"slot":301,"item":"minecraft:iron_ingot","count":2}]' ] \
     || fail "the barrel contents before capture are $Z_CONTENTS_BEFORE, expected gold x7 then iron x2"
@@ -1779,7 +1921,7 @@ Z_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Whi
 echo "  parsed capture line: '$Z_LINE'"
 [ "$Z_LINE" = "Filter captured Mode: Whitelist: minecraft:gold_ingot x7, minecraft:iron_ingot x2" ] \
     || fail "the barrel capture line is '$Z_LINE'"
-Z_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-barrel-screen.png"
+Z_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-barrel-screen.png"
 ctl screenshot "$Z_SHOT" >/dev/null 2>&1 || echo "  (barrel screenshot refused: $Z_SHOT)"
 echo "  barrel screenshot: $Z_SHOT"
 ctl close >/dev/null 2>&1 || true
@@ -1899,7 +2041,7 @@ AA_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Wh
 echo "  parsed capture line: '$AA_LINE'"
 [ "$AA_LINE" = "Filter captured Mode: Whitelist: minecraft:coal x6, minecraft:lapis_lazuli x4" ] \
     || fail "the shulker capture line is '$AA_LINE'"
-AA_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-shulker-screen.png"
+AA_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-shulker-screen.png"
 ctl screenshot "$AA_SHOT" >/dev/null 2>&1 || echo "  (shulker screenshot refused: $AA_SHOT)"
 echo "  shulker screenshot: $AA_SHOT"
 ctl close >/dev/null 2>&1 || true
@@ -2007,7 +2149,7 @@ AB_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Wh
 echo "  parsed capture line: '$AB_LINE'"
 [ "$AB_LINE" = "Filter captured Mode: Whitelist: minecraft:gold_nugget x9, minecraft:flint x3" ] \
     || fail "the hopper capture line is '$AB_LINE'"
-AB_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-hopper-screen.png"
+AB_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-hopper-screen.png"
 ctl screenshot "$AB_SHOT" >/dev/null 2>&1 || echo "  (hopper screenshot refused: $AB_SHOT)"
 echo "  hopper screenshot: $AB_SHOT"
 ctl close >/dev/null 2>&1 || true
@@ -2118,7 +2260,7 @@ AC_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Wh
 echo "  parsed capture line: '$AC_LINE'"
 [ "$AC_LINE" = "Filter captured Mode: Whitelist: minecraft:arrow x11, minecraft:snowball x5" ] \
     || fail "the dispenser capture line is '$AC_LINE'"
-AC_SHOT="${E2E_TMP:-/tmp/opencode}/rftoolsbase-filter-dispenser-screen.png"
+AC_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-dispenser-screen.png"
 ctl screenshot "$AC_SHOT" >/dev/null 2>&1 || echo "  (dispenser screenshot refused: $AC_SHOT)"
 echo "  dispenser screenshot: $AC_SHOT"
 ctl close >/dev/null 2>&1 || true
@@ -2156,6 +2298,534 @@ echo "  parsed read-back title: '$AC_READ_TITLE' slots: $AC_READ_SLOTS"
 ctl close >/dev/null 2>&1 || true
 ctl wait 4 >/dev/null
 echo "  dispenser done: sneak capture wrote exactly the merged dispenser contents (component, title, line exact), dispenser unchanged exact, plain read-back exact"
+echo "== AD: sneak-click a filled dropper captures its merged contents =="
+DROPPER_X=$((DISPENSER_X - 2))
+ctl command "execute in minecraft:the_end run fill $DROPPER_X 100 $CHEST_Z $DROPPER_X 100 $CHEST_Z minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run fill $DROPPER_X 101 $CHEST_Z $DROPPER_X 102 $CHEST_Z minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+ctl setblock "$DROPPER_X" 101 "$CHEST_Z" minecraft:dropper >/dev/null || fail "the dropper did not place"
+ctl wait 4 >/dev/null
+[ "$(block_name "$DROPPER_X" 101 "$CHEST_Z")" = "minecraft:dropper" ] \
+    || fail "the block at the dropper cell is '$(block_name "$DROPPER_X" 101 "$CHEST_Z")', not a dropper"
+ctl container "$DROPPER_X" 101 "$CHEST_Z" minecraft:egg 4 >/dev/null || fail "filling the dropper with eggs failed"
+ctl container "$DROPPER_X" 101 "$CHEST_Z" minecraft:ender_pearl 2 >/dev/null || fail "filling the dropper with pearls failed"
+ctl wait 6 >/dev/null
+EMPTY_SLOT_AD=$(ctl inventory | jq -r '[.hotbar[] | select(.item == null) | .slot] | first // ""')
+[ -n "$EMPTY_SLOT_AD" ] && [ "$EMPTY_SLOT_AD" != null ] \
+    || fail "no empty hotbar slot for the dropper read: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((EMPTY_SLOT_AD + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((DROPPER_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$DROPPER_X" 101 "$CHEST_Z" west >/dev/null || fail "the plain dropper read interact failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the dropper read opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AD_CONTENTS_BEFORE=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  dropper contents before capture (parsed): $AD_CONTENTS_BEFORE"
+[ "$AD_CONTENTS_BEFORE" = '[{"slot":300,"item":"minecraft:egg","count":4},{"slot":301,"item":"minecraft:ender_pearl","count":2}]' ] \
+    || fail "the dropper contents before capture are $AD_CONTENTS_BEFORE, expected egg x4 then ender_pearl x2"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (AD capture)"
+AD_REPLY=""
+for _try in 1 2 3; do
+    ctl command "execute in minecraft:the_end run tp @s $((DROPPER_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+    ctl wait 3 >/dev/null
+    AD_REPLY=$(ctl interact "$DROPPER_X" 101 "$CHEST_Z" west 2>&1) || true
+    echo "  dropper sneak interact (west, try $_try) reply: $AD_REPLY"
+    grep -q '"ok":true' <<<"$AD_REPLY" && break
+    ctl wait 6 >/dev/null
+done
+grep -q '"ok":true' <<<"$AD_REPLY" || fail "the sneak dropper capture click failed"
+ctl wait 2 >/dev/null
+ctl key shift up >/dev/null
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the dropper capture opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AD_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the dropper capture (parsed): $AD_AFTER"
+AD_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:4,id:\\\"minecraft:egg\\\"},{count:2,id:\\\"minecraft:ender_pearl\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+echo "  filter entry expected after the dropper capture (parsed): $AD_EXPECTED"
+if [ "$SELFTEST_S12" = 1 ]; then
+    echo "(selftest_s12: asserting the dropper capture captured nothing)"
+    [ "$AD_AFTER" != "$AD_EXPECTED" ] \
+        || fail "SELFTEST: the sneak dropper click captured egg x4 + ender_pearl x2 into the held module, so the assertion is alive (observed $AD_AFTER)"
+fi
+[ "$AD_AFTER" = "$AD_EXPECTED" ] \
+    || fail "the dropper capture did not write exactly the merged dropper contents: got $AD_AFTER, expected $AD_EXPECTED"
+AD_CAPTURE_TITLE=$(ctl screen | screen_title)
+AD_CAPTURE_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed capture title: '$AD_CAPTURE_TITLE' slots: $AD_CAPTURE_SLOTS"
+[ "$AD_CAPTURE_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the dropper capture title is '$AD_CAPTURE_TITLE', expected 'Mode: Whitelist (2 entries)'"
+[ "$AD_CAPTURE_SLOTS" = '[{"slot":300,"item":"minecraft:egg","count":1},{"slot":301,"item":"minecraft:ender_pearl","count":1}]' ] \
+    || fail "the dropper capture slots are $AD_CAPTURE_SLOTS"
+AD_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Whitelist: minecraft:egg x4, minecraft:ender_pearl x2" | head -1 || true)
+echo "  parsed capture line: '$AD_LINE'"
+[ "$AD_LINE" = "Filter captured Mode: Whitelist: minecraft:egg x4, minecraft:ender_pearl x2" ] \
+    || fail "the dropper capture line is '$AD_LINE'"
+AD_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-dropper-screen.png"
+ctl screenshot "$AD_SHOT" >/dev/null 2>&1 || echo "  (dropper screenshot refused: $AD_SHOT)"
+echo "  dropper screenshot: $AD_SHOT"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "== AD read-back: the dropper is unchanged and a plain use reopens the captured view =="
+ctl select $((EMPTY_SLOT_AD + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((DROPPER_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$DROPPER_X" 101 "$CHEST_Z" west >/dev/null || fail "the dropper read-back interact failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the dropper read-back opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AD_CONTENTS_AFTER=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  dropper contents after capture (parsed): $AD_CONTENTS_AFTER"
+[ "$AD_CONTENTS_AFTER" = "$AD_CONTENTS_BEFORE" ] \
+    || fail "the dropper contents changed across the capture: before $AD_CONTENTS_BEFORE, after $AD_CONTENTS_AFTER"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $X0.5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$X0" 100 0 up >/dev/null || fail "the plain filter use after the dropper capture failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the plain filter use after the dropper capture opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AD_READ_TITLE=$(ctl screen | screen_title)
+AD_READ_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed read-back title: '$AD_READ_TITLE' slots: $AD_READ_SLOTS"
+[ "$AD_READ_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the read-back title after the dropper capture is '$AD_READ_TITLE'"
+[ "$AD_READ_SLOTS" = '[{"slot":300,"item":"minecraft:egg","count":1},{"slot":301,"item":"minecraft:ender_pearl","count":1}]' ] \
+    || fail "the read-back slots after the dropper capture are $AD_READ_SLOTS"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "  dropper done: sneak capture wrote exactly the merged dropper contents (component, title, line exact), dropper unchanged exact, plain read-back exact"
+echo "== AE: sneak-click a filled furnace (nothing feeding, no fuel) captures its merged contents =="
+FURNACE_X=$((DROPPER_X - 2))
+ctl command "execute in minecraft:the_end run fill $FURNACE_X 100 $CHEST_Z $FURNACE_X 100 $CHEST_Z minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run fill $FURNACE_X 101 $CHEST_Z $FURNACE_X 102 $CHEST_Z minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+ctl setblock "$FURNACE_X" 101 "$CHEST_Z" minecraft:furnace >/dev/null || fail "the furnace did not place"
+ctl wait 4 >/dev/null
+[ "$(block_name "$FURNACE_X" 101 "$CHEST_Z")" = "minecraft:furnace" ] \
+    || fail "the block at the furnace cell is '$(block_name "$FURNACE_X" 101 "$CHEST_Z")', not a furnace"
+ctl container "$FURNACE_X" 101 "$CHEST_Z" minecraft:cobblestone 8 >/dev/null || fail "filling the furnace with cobblestone failed"
+ctl container "$FURNACE_X" 101 "$CHEST_Z" minecraft:dirt 3 >/dev/null || fail "filling the furnace with dirt failed"
+ctl wait 6 >/dev/null
+EMPTY_SLOT_AE=$(ctl inventory | jq -r '[.hotbar[] | select(.item == null) | .slot] | first // ""')
+[ -n "$EMPTY_SLOT_AE" ] && [ "$EMPTY_SLOT_AE" != null ] \
+    || fail "no empty hotbar slot for the furnace read: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((EMPTY_SLOT_AE + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((FURNACE_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$FURNACE_X" 101 "$CHEST_Z" west >/dev/null || fail "the plain furnace read interact failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the furnace read opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AE_CONTENTS_BEFORE=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  furnace contents before capture (parsed): $AE_CONTENTS_BEFORE"
+[ "$AE_CONTENTS_BEFORE" = '[{"slot":300,"item":"minecraft:cobblestone","count":8},{"slot":301,"item":"minecraft:dirt","count":3}]' ] \
+    || fail "the furnace contents before capture are $AE_CONTENTS_BEFORE, expected cobblestone x8 then dirt x3"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (AE capture)"
+AE_REPLY=""
+for _try in 1 2 3; do
+    ctl command "execute in minecraft:the_end run tp @s $((FURNACE_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+    ctl wait 3 >/dev/null
+    AE_REPLY=$(ctl interact "$FURNACE_X" 101 "$CHEST_Z" west 2>&1) || true
+    echo "  furnace sneak interact (west, try $_try) reply: $AE_REPLY"
+    grep -q '"ok":true' <<<"$AE_REPLY" && break
+    ctl wait 6 >/dev/null
+done
+grep -q '"ok":true' <<<"$AE_REPLY" || fail "the sneak furnace capture click failed"
+ctl wait 2 >/dev/null
+ctl key shift up >/dev/null
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the furnace capture opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AE_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the furnace capture (parsed): $AE_AFTER"
+AE_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:8,id:\\\"minecraft:cobblestone\\\"},{count:3,id:\\\"minecraft:dirt\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+echo "  filter entry expected after the furnace capture (parsed): $AE_EXPECTED"
+if [ "$SELFTEST_S13" = 1 ]; then
+    echo "(selftest_s13: asserting the furnace capture captured nothing)"
+    [ "$AE_AFTER" != "$AE_EXPECTED" ] \
+        || fail "SELFTEST: the sneak furnace click captured cobblestone x8 + dirt x3 into the held module, so the assertion is alive (observed $AE_AFTER)"
+fi
+[ "$AE_AFTER" = "$AE_EXPECTED" ] \
+    || fail "the furnace capture did not write exactly the merged furnace contents: got $AE_AFTER, expected $AE_EXPECTED"
+AE_CAPTURE_TITLE=$(ctl screen | screen_title)
+AE_CAPTURE_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed capture title: '$AE_CAPTURE_TITLE' slots: $AE_CAPTURE_SLOTS"
+[ "$AE_CAPTURE_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the furnace capture title is '$AE_CAPTURE_TITLE', expected 'Mode: Whitelist (2 entries)'"
+[ "$AE_CAPTURE_SLOTS" = '[{"slot":300,"item":"minecraft:cobblestone","count":1},{"slot":301,"item":"minecraft:dirt","count":1}]' ] \
+    || fail "the furnace capture slots are $AE_CAPTURE_SLOTS"
+AE_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Whitelist: minecraft:cobblestone x8, minecraft:dirt x3" | head -1 || true)
+echo "  parsed capture line: '$AE_LINE'"
+[ "$AE_LINE" = "Filter captured Mode: Whitelist: minecraft:cobblestone x8, minecraft:dirt x3" ] \
+    || fail "the furnace capture line is '$AE_LINE'"
+AE_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-furnace-screen.png"
+ctl screenshot "$AE_SHOT" >/dev/null 2>&1 || echo "  (furnace screenshot refused: $AE_SHOT)"
+echo "  furnace screenshot: $AE_SHOT"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "== AE read-back: the furnace is unchanged and a plain use reopens the captured view =="
+ctl select $((EMPTY_SLOT_AE + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((FURNACE_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$FURNACE_X" 101 "$CHEST_Z" west >/dev/null || fail "the furnace read-back interact failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the furnace read-back opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AE_CONTENTS_AFTER=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  furnace contents after capture (parsed): $AE_CONTENTS_AFTER"
+[ "$AE_CONTENTS_AFTER" = "$AE_CONTENTS_BEFORE" ] \
+    || fail "the furnace contents changed across the capture: before $AE_CONTENTS_BEFORE, after $AE_CONTENTS_AFTER"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $X0.5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$X0" 100 0 up >/dev/null || fail "the plain filter use after the furnace capture failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the plain filter use after the furnace capture opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AE_READ_TITLE=$(ctl screen | screen_title)
+AE_READ_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed read-back title: '$AE_READ_TITLE' slots: $AE_READ_SLOTS"
+[ "$AE_READ_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the read-back title after the furnace capture is '$AE_READ_TITLE'"
+[ "$AE_READ_SLOTS" = '[{"slot":300,"item":"minecraft:cobblestone","count":1},{"slot":301,"item":"minecraft:dirt","count":1}]' ] \
+    || fail "the read-back slots after the furnace capture are $AE_READ_SLOTS"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "  furnace done: sneak capture wrote exactly the merged furnace contents (component, title, line exact), furnace unchanged exact (stable snapshot), plain read-back exact"
+echo "== AF: sneak-click a filled brewing stand captures its merged contents =="
+STAND_X=$((FURNACE_X - 2))
+ctl command "execute in minecraft:the_end run fill $STAND_X 100 $CHEST_Z $STAND_X 100 $CHEST_Z minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run fill $STAND_X 101 $CHEST_Z $STAND_X 102 $CHEST_Z minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+ctl setblock "$STAND_X" 101 "$CHEST_Z" minecraft:brewing_stand >/dev/null || fail "the brewing stand did not place"
+ctl wait 4 >/dev/null
+[ "$(block_name "$STAND_X" 101 "$CHEST_Z")" = "minecraft:brewing_stand" ] \
+    || fail "the block at the stand cell is '$(block_name "$STAND_X" 101 "$CHEST_Z")', not a brewing stand"
+ctl container "$STAND_X" 101 "$CHEST_Z" minecraft:glass_bottle 3 >/dev/null || fail "filling the stand with bottles failed"
+ctl container "$STAND_X" 101 "$CHEST_Z" minecraft:gunpowder 2 >/dev/null || fail "filling the stand with gunpowder failed"
+ctl wait 6 >/dev/null
+EMPTY_SLOT_AF=$(ctl inventory | jq -r '[.hotbar[] | select(.item == null) | .slot] | first // ""')
+[ -n "$EMPTY_SLOT_AF" ] && [ "$EMPTY_SLOT_AF" != null ] \
+    || fail "no empty hotbar slot for the stand read: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((EMPTY_SLOT_AF + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((STAND_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$STAND_X" 101 "$CHEST_Z" west >/dev/null || fail "the plain stand read interact failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the stand read opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AF_CONTENTS_BEFORE=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  stand contents before capture (parsed): $AF_CONTENTS_BEFORE"
+[ "$AF_CONTENTS_BEFORE" = '[{"slot":300,"item":"minecraft:glass_bottle","count":3},{"slot":301,"item":"minecraft:gunpowder","count":2}]' ] \
+    || fail "the stand contents before capture are $AF_CONTENTS_BEFORE, expected glass_bottle x3 then gunpowder x2"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (AF capture)"
+AF_REPLY=""
+for _try in 1 2 3; do
+    ctl command "execute in minecraft:the_end run tp @s $((STAND_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+    ctl wait 3 >/dev/null
+    AF_REPLY=$(ctl interact "$STAND_X" 101 "$CHEST_Z" west 2>&1) || true
+    echo "  stand sneak interact (west, try $_try) reply: $AF_REPLY"
+    grep -q '"ok":true' <<<"$AF_REPLY" && break
+    ctl wait 6 >/dev/null
+done
+grep -q '"ok":true' <<<"$AF_REPLY" || fail "the sneak stand capture click failed"
+ctl wait 2 >/dev/null
+ctl key shift up >/dev/null
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the stand capture opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AF_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the stand capture (parsed): $AF_AFTER"
+AF_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:3,id:\\\"minecraft:glass_bottle\\\"},{count:2,id:\\\"minecraft:gunpowder\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+echo "  filter entry expected after the stand capture (parsed): $AF_EXPECTED"
+if [ "$SELFTEST_S14" = 1 ]; then
+    echo "(selftest_s14: asserting the stand capture captured nothing)"
+    [ "$AF_AFTER" != "$AF_EXPECTED" ] \
+        || fail "SELFTEST: the sneak stand click captured glass_bottle x3 + gunpowder x2 into the held module, so the assertion is alive (observed $AF_AFTER)"
+fi
+[ "$AF_AFTER" = "$AF_EXPECTED" ] \
+    || fail "the stand capture did not write exactly the merged stand contents: got $AF_AFTER, expected $AF_EXPECTED"
+AF_CAPTURE_TITLE=$(ctl screen | screen_title)
+AF_CAPTURE_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed capture title: '$AF_CAPTURE_TITLE' slots: $AF_CAPTURE_SLOTS"
+[ "$AF_CAPTURE_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the stand capture title is '$AF_CAPTURE_TITLE', expected 'Mode: Whitelist (2 entries)'"
+[ "$AF_CAPTURE_SLOTS" = '[{"slot":300,"item":"minecraft:glass_bottle","count":1},{"slot":301,"item":"minecraft:gunpowder","count":1}]' ] \
+    || fail "the stand capture slots are $AF_CAPTURE_SLOTS"
+AF_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Whitelist: minecraft:glass_bottle x3, minecraft:gunpowder x2" | head -1 || true)
+echo "  parsed capture line: '$AF_LINE'"
+[ "$AF_LINE" = "Filter captured Mode: Whitelist: minecraft:glass_bottle x3, minecraft:gunpowder x2" ] \
+    || fail "the stand capture line is '$AF_LINE'"
+AF_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-brewingstand-screen.png"
+ctl screenshot "$AF_SHOT" >/dev/null 2>&1 || echo "  (stand screenshot refused: $AF_SHOT)"
+echo "  stand screenshot: $AF_SHOT"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "== AF read-back: the stand is unchanged and a plain use reopens the captured view =="
+ctl select $((EMPTY_SLOT_AF + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((STAND_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$STAND_X" 101 "$CHEST_Z" west >/dev/null || fail "the stand read-back interact failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the stand read-back opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AF_CONTENTS_AFTER=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  stand contents after capture (parsed): $AF_CONTENTS_AFTER"
+[ "$AF_CONTENTS_AFTER" = "$AF_CONTENTS_BEFORE" ] \
+    || fail "the stand contents changed across the capture: before $AF_CONTENTS_BEFORE, after $AF_CONTENTS_AFTER"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $X0.5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$X0" 100 0 up >/dev/null || fail "the plain filter use after the stand capture failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the plain filter use after the stand capture opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 3 >/dev/null
+AF_READ_TITLE=$(ctl screen | screen_title)
+AF_READ_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed read-back title: '$AF_READ_TITLE' slots: $AF_READ_SLOTS"
+[ "$AF_READ_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the read-back title after the stand capture is '$AF_READ_TITLE'"
+[ "$AF_READ_SLOTS" = '[{"slot":300,"item":"minecraft:glass_bottle","count":1},{"slot":301,"item":"minecraft:gunpowder","count":1}]' ] \
+    || fail "the read-back slots after the stand capture are $AF_READ_SLOTS"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "  stand done: sneak capture wrote exactly the merged stand contents (component, title, line exact), stand unchanged exact, plain read-back exact"
+echo "== AG: sneak-click a filled crafter captures its merged contents =="
+CRAFTER_X=$((STAND_X - 2))
+ctl command "execute in minecraft:the_end run fill $CRAFTER_X 100 $CHEST_Z $CRAFTER_X 100 $CHEST_Z minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run fill $CRAFTER_X 101 $CHEST_Z $CRAFTER_X 102 $CHEST_Z minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+ctl setblock "$CRAFTER_X" 101 "$CHEST_Z" minecraft:crafter >/dev/null || fail "the crafter did not place"
+ctl wait 4 >/dev/null
+[ "$(block_name "$CRAFTER_X" 101 "$CHEST_Z")" = "minecraft:crafter" ] \
+    || fail "the block at the crafter cell is '$(block_name "$CRAFTER_X" 101 "$CHEST_Z")', not a crafter"
+ctl container "$CRAFTER_X" 101 "$CHEST_Z" minecraft:oak_planks 6 >/dev/null || fail "filling the crafter with oak planks failed"
+ctl container "$CRAFTER_X" 101 "$CHEST_Z" minecraft:stick 4 >/dev/null || fail "filling the crafter with sticks failed"
+ctl wait 6 >/dev/null
+EMPTY_SLOT_AG=$(ctl inventory | jq -r '[.hotbar[] | select(.item == null) | .slot] | first // ""')
+[ -n "$EMPTY_SLOT_AG" ] && [ "$EMPTY_SLOT_AG" != null ] \
+    || fail "no empty hotbar slot for the crafter read: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((EMPTY_SLOT_AG + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((CRAFTER_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$CRAFTER_X" 101 "$CHEST_Z" west >/dev/null || fail "the plain crafter read interact failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the crafter read opened no menu (screen=$(ctl state | jq -r '.screen // \"\"'))"
+ctl wait 3 >/dev/null
+AG_CONTENTS_BEFORE=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  crafter contents before capture (parsed): $AG_CONTENTS_BEFORE"
+[ "$AG_CONTENTS_BEFORE" = '[{"slot":300,"item":"minecraft:oak_planks","count":6},{"slot":301,"item":"minecraft:stick","count":4}]' ] \
+    || fail "the crafter contents before capture are $AG_CONTENTS_BEFORE, expected oak_planks x6 then stick x4"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (AG capture)"
+AG_REPLY=""
+for _try in 1 2 3; do
+    ctl command "execute in minecraft:the_end run tp @s $((CRAFTER_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+    ctl wait 3 >/dev/null
+    AG_REPLY=$(ctl interact "$CRAFTER_X" 101 "$CHEST_Z" west 2>&1) || true
+    echo "  crafter sneak interact (west, try $_try) reply: $AG_REPLY"
+    grep -q '"ok":true' <<<"$AG_REPLY" && break
+    ctl wait 6 >/dev/null
+done
+grep -q '"ok":true' <<<"$AG_REPLY" || fail "the sneak crafter capture click failed"
+ctl wait 2 >/dev/null
+ctl key shift up >/dev/null
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the crafter capture opened no menu (screen=$(ctl state | jq -r '.screen // \"\"'))"
+ctl wait 3 >/dev/null
+AG_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the crafter capture (parsed): $AG_AFTER"
+AG_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:6,id:\\\"minecraft:oak_planks\\\"},{count:4,id:\\\"minecraft:stick\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+echo "  filter entry expected after the crafter capture (parsed): $AG_EXPECTED"
+if [ "$SELFTEST_S15" = 1 ]; then
+    echo "(selftest_s15: asserting the crafter capture captured nothing)"
+    [ "$AG_AFTER" != "$AG_EXPECTED" ] \
+        || fail "SELFTEST: the sneak crafter click captured oak_planks x6 + stick x4 into the held module, so the assertion is alive (observed $AG_AFTER)"
+fi
+[ "$AG_AFTER" = "$AG_EXPECTED" ] \
+    || fail "the crafter capture did not write exactly the merged crafter contents: got $AG_AFTER, expected $AG_EXPECTED"
+AG_CAPTURE_TITLE=$(ctl screen | screen_title)
+AG_CAPTURE_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed capture title: '$AG_CAPTURE_TITLE' slots: $AG_CAPTURE_SLOTS"
+[ "$AG_CAPTURE_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the crafter capture title is '$AG_CAPTURE_TITLE', expected 'Mode: Whitelist (2 entries)'"
+[ "$AG_CAPTURE_SLOTS" = '[{"slot":300,"item":"minecraft:oak_planks","count":1},{"slot":301,"item":"minecraft:stick","count":1}]' ] \
+    || fail "the crafter capture slots are $AG_CAPTURE_SLOTS"
+AG_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Whitelist: minecraft:oak_planks x6, minecraft:stick x4" | head -1 || true)
+echo "  parsed capture line: '$AG_LINE'"
+[ "$AG_LINE" = "Filter captured Mode: Whitelist: minecraft:oak_planks x6, minecraft:stick x4" ] \
+    || fail "the crafter capture line is '$AG_LINE'"
+AG_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-crafter-screen.png"
+ctl screenshot "$AG_SHOT" >/dev/null 2>&1 || echo "  (crafter screenshot refused: $AG_SHOT)"
+echo "  crafter screenshot: $AG_SHOT"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "== AG read-back: the crafter is unchanged and a plain use reopens the captured view =="
+ctl select $((EMPTY_SLOT_AG + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((CRAFTER_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$CRAFTER_X" 101 "$CHEST_Z" west >/dev/null || fail "the crafter read-back interact failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the crafter read-back opened no menu (screen=$(ctl state | jq -r '.screen // \"\"'))"
+ctl wait 3 >/dev/null
+AG_CONTENTS_AFTER=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  crafter contents after capture (parsed): $AG_CONTENTS_AFTER"
+[ "$AG_CONTENTS_AFTER" = "$AG_CONTENTS_BEFORE" ] \
+    || fail "the crafter contents changed across the capture: before $AG_CONTENTS_BEFORE, after $AG_CONTENTS_AFTER"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $X0.5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$X0" 100 0 up >/dev/null || fail "the plain filter use after the crafter capture failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the plain filter use after the crafter capture opened no menu (screen=$(ctl state | jq -r '.screen // \"\"'))"
+ctl wait 3 >/dev/null
+AG_READ_TITLE=$(ctl screen | screen_title)
+AG_READ_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed read-back title: '$AG_READ_TITLE' slots: $AG_READ_SLOTS"
+[ "$AG_READ_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the read-back title after the crafter capture is '$AG_READ_TITLE'"
+[ "$AG_READ_SLOTS" = '[{"slot":300,"item":"minecraft:oak_planks","count":1},{"slot":301,"item":"minecraft:stick","count":1}]' ] \
+    || fail "the read-back slots after the crafter capture are $AG_READ_SLOTS"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "  crafter done: sneak capture wrote exactly the merged crafter contents (component, title, line exact), crafter unchanged exact, plain read-back exact"
+echo "== AH: sneak-click a filled unlit campfire captures its merged contents =="
+CAMP_X=$((CRAFTER_X - 2))
+ctl command "execute in minecraft:the_end run fill $CAMP_X 100 $CHEST_Z $CAMP_X 100 $CHEST_Z minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run fill $CAMP_X 101 $CHEST_Z $CAMP_X 102 $CHEST_Z minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+ctl command "execute in minecraft:the_end run setblock $CAMP_X 101 $CHEST_Z minecraft:campfire[lit=false]" >/dev/null
+ctl wait 4 >/dev/null
+[ "$(block_name "$CAMP_X" 101 "$CHEST_Z")" = "minecraft:campfire" ] \
+    || fail "the block at the campfire cell is '$(block_name "$CAMP_X" 101 "$CHEST_Z")', not a campfire"
+ctl command "execute in minecraft:the_end run data modify block $CAMP_X 101 $CHEST_Z Items set value [{Slot:0b,id:\"minecraft:cobblestone\",count:8},{Slot:1b,id:\"minecraft:dirt\",count:3}]" >/dev/null || fail "filling the campfire Items failed"
+ctl wait 6 >/dev/null
+ctl command "execute in minecraft:the_end run data get block $CAMP_X 101 $CHEST_Z" >/dev/null
+ctl wait 4 >/dev/null
+AH_BEFORE=$(ctl messages 40 | jq -r '.chat[]' | grep -F 'has the following block data' | tail -1 || true)
+echo "  campfire persisted Items before capture (data get, parsed line): $AH_BEFORE"
+grep -Eq 'Slot:\s*0b' <<<"$AH_BEFORE" || fail "the campfire cobblestone entry carries no Slot 0 key: $AH_BEFORE"
+grep -Eq 'count:\s*8' <<<"$AH_BEFORE" || fail "the campfire cobblestone entry is not count 8: $AH_BEFORE"
+grep -qF 'minecraft:dirt' <<<"$AH_BEFORE" || fail "the campfire Items before capture lack the dirt entry: $AH_BEFORE"
+grep -Eq 'Slot:\s*1b' <<<"$AH_BEFORE" || fail "the campfire dirt entry carries no Slot 1 key: $AH_BEFORE"
+grep -Eq 'count:\s*3' <<<"$AH_BEFORE" || fail "the campfire dirt entry is not count 3: $AH_BEFORE"
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (AH capture)"
+AH_REPLY=""
+for _try in 1 2 3; do
+    ctl command "execute in minecraft:the_end run tp @s $((CAMP_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+    ctl wait 3 >/dev/null
+    AH_REPLY=$(ctl interact "$CAMP_X" 101 "$CHEST_Z" west 2>&1) || true
+    echo "  campfire sneak interact (west, try $_try) reply: $AH_REPLY"
+    grep -q '"ok":true' <<<"$AH_REPLY" && break
+    ctl wait 6 >/dev/null
+done
+grep -q '"ok":true' <<<"$AH_REPLY" || fail "the sneak campfire capture click failed"
+ctl wait 2 >/dev/null
+ctl key shift up >/dev/null
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the campfire capture opened no menu (screen=$(ctl state | jq -r '.screen // \"\"'))"
+ctl wait 3 >/dev/null
+AH_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the campfire capture (parsed): $AH_AFTER"
+AH_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:8,id:\\\"minecraft:cobblestone\\\"},{count:3,id:\\\"minecraft:dirt\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT}]"
+echo "  filter entry expected after the campfire capture (parsed): $AH_EXPECTED"
+if [ "$SELFTEST_S16" = 1 ]; then
+    echo "(selftest_s16: asserting the campfire capture captured nothing)"
+    [ "$AH_AFTER" != "$AH_EXPECTED" ] \
+        || fail "SELFTEST: the sneak campfire click captured cobblestone x8 + dirt x3 into the held module, so the assertion is alive (observed $AH_AFTER)"
+fi
+[ "$AH_AFTER" = "$AH_EXPECTED" ] \
+    || fail "the campfire capture did not write exactly the merged campfire contents: got $AH_AFTER, expected $AH_EXPECTED"
+AH_CAPTURE_TITLE=$(ctl screen | screen_title)
+AH_CAPTURE_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed capture title: '$AH_CAPTURE_TITLE' slots: $AH_CAPTURE_SLOTS"
+[ "$AH_CAPTURE_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the campfire capture title is '$AH_CAPTURE_TITLE', expected 'Mode: Whitelist (2 entries)'"
+[ "$AH_CAPTURE_SLOTS" = '[{"slot":300,"item":"minecraft:cobblestone","count":1},{"slot":301,"item":"minecraft:dirt","count":1}]' ] \
+    || fail "the campfire capture slots are $AH_CAPTURE_SLOTS"
+AH_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Whitelist: minecraft:cobblestone x8, minecraft:dirt x3" | head -1 || true)
+echo "  parsed capture line: '$AH_LINE'"
+[ "$AH_LINE" = "Filter captured Mode: Whitelist: minecraft:cobblestone x8, minecraft:dirt x3" ] \
+    || fail "the campfire capture line is '$AH_LINE'"
+AH_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-campfire-screen.png"
+ctl screenshot "$AH_SHOT" >/dev/null 2>&1 || echo "  (campfire screenshot refused: $AH_SHOT)"
+echo "  campfire screenshot: $AH_SHOT"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "== AH read-back: the campfire is unchanged and a plain use reopens the captured view =="
+ctl command "execute in minecraft:the_end run data get block $CAMP_X 101 $CHEST_Z" >/dev/null
+ctl wait 4 >/dev/null
+AH_AFTER_ITEMS=$(ctl messages 40 | jq -r '.chat[]' | grep -F 'has the following block data' | tail -1 || true)
+echo "  campfire persisted Items after capture (data get, parsed line): $AH_AFTER_ITEMS"
+[ "$AH_AFTER_ITEMS" = "$AH_BEFORE" ] \
+    || fail "the campfire persisted Items changed across the capture: before $AH_BEFORE, after $AH_AFTER_ITEMS"
+ctl select $((FILTER_SLOT + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $X0.5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$X0" 100 0 up >/dev/null || fail "the plain filter use after the campfire capture failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the plain filter use after the campfire capture opened no menu (screen=$(ctl state | jq -r '.screen // \"\"'))"
+ctl wait 3 >/dev/null
+AH_READ_TITLE=$(ctl screen | screen_title)
+AH_READ_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed read-back title: '$AH_READ_TITLE' slots: $AH_READ_SLOTS"
+[ "$AH_READ_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the read-back title after the campfire capture is '$AH_READ_TITLE'"
+[ "$AH_READ_SLOTS" = '[{"slot":300,"item":"minecraft:cobblestone","count":1},{"slot":301,"item":"minecraft:dirt","count":1}]' ] \
+    || fail "the read-back slots after the campfire capture are $AH_READ_SLOTS"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "  campfire done: sneak capture wrote exactly the merged campfire contents (component, title, line exact), campfire unchanged exact, plain read-back exact"
 ctl close >/dev/null 2>&1 || true
 ctl wait 4 >/dev/null
 echo "  removal done: emerald entry removed exact (component, title, line and slots), second click inert exact"
@@ -2519,4 +3189,586 @@ echo "  parsed mode announcement: '$WRENCH_LINE'"
     || fail "the toggle-back announcement is '$WRENCH_LINE'"
 echo "  toggle back done: smartwrench=1, smartwrench_select=0 (same slot), announcement exact"
 
-echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact); the smartwrench sneak pickup removes the placed machine to minecraft:air and returns its item x1 carrying rftoolsbase:machine_data + rftoolsbase:infused, re-placing it reads back the exact pre-pickup numbers, and a sneak click on stone picks nothing up; the filter module's sneak click on the placed machine_infuser merges exactly rftoolsbase:machine_infuser x1 into its captured diamond/emerald entries (parsed component, entry line and 3-entry read view exact) with the block state and numbers unchanged, while sneak clicks in air and on the chest leave the parsed filter entry unchanged exact; the filter GUI mode toggle flips the captured module Whitelist->Blacklist (parsed component, title 'Mode: Blacklist (2 entries)' and toggle line exact) and back to the exact captured entry, and the same click on a fresh module stores nothing; the filter GUI entry-remove click on the emerald display slot removes exactly that entry (parsed component diamond x5 only with mode Whitelist unchanged, title 'Mode: Whitelist (1 entry)', remove line and one-slot view exact), a second click on the emptied slot changes nothing, the same click on a fresh module's empty display slot stores nothing, and a chest recapture restores the captured entry exact; the filter GUI entry-add click on a filled emerald player slot merges exactly that stack back (parsed component diamond x5 plus emerald x5 Whitelist exact, title 'Mode: Whitelist (2 entries)', add line exact), while empty player-slot clicks on the captured and on a fresh module store nothing; the filter GUI sneak-click tag branch appends exactly the clicked redstone stack tag as a hash-prefixed entry (parsed component with the trim_materials tag entry at count 1 and mode unchanged, title 'Mode: Whitelist (3 entries)', tag line exact), a plain click on the same slot then appends the redstone stack itself as in the add leg, and sneak clicks on empty slots store nothing on the captured or a fresh module; the filter GUI damage toggle flips the damage must-match flag on the captured entries (parsed component gains damage:1b with entries, mode and title unchanged, toggle line exact) and back to the exact pre-toggle entry, and the same click on a fresh module stores nothing; the filter GUI components toggle flips the components must-match flag (parsed component gains components:1b with entries, mode, damage flag and title unchanged, toggle line exact), survives a damage toggle round-trip and an entry remove exact, toggles back exact, and the same click on a fresh module stores nothing; the filter GUI mod toggle flips the mod must-match flag (parsed component gains mod:1b with entries, mode, damage, components and title unchanged, toggle line exact), survives damage and components round-trips and one entry add exact, toggles back exact, and the same click on a fresh module stores nothing; the filter GUI expand-to-tags sneak click replaces the diamond entry by its deduped tags (parsed component with the tag entries appended and mode unchanged, title 'Mode: Whitelist (6 entries)', expand line exact), a plain click on the same slot still removes as in the remove leg, and expanding a tag entry or a fresh module slot stores nothing; a sneak-click on a filled barrel captures exactly its merged contents (parsed component gold_ingot x7 plus iron_ingot x2 Whitelist exact, capture line and read-back title exact) with the barrel contents unchanged; a sneak-click on a filled red shulker box captures exactly its merged contents (parsed component coal x6 plus lapis_lazuli x4 Whitelist exact, capture line and read-back title exact) with the shulker contents unchanged; a sneak-click on a filled hopper with nothing feeding it captures exactly its merged contents (parsed component gold_nugget x9 plus flint x3 Whitelist exact, capture line and read-back title exact) with the hopper snapshot unchanged; a sneak-click on a filled dispenser captures exactly its merged contents (parsed component arrow x11 plus snowball x5 Whitelist exact, capture line and read-back title exact) with the dispenser contents unchanged"
+echo "== AI: sneak-click a filled unlit soul campfire captures its merged contents =="
+SOUL_X=$((CAMP_X - 2))
+ctl command "execute in minecraft:the_end run fill $((SOUL_X - 4)) 100 $CHEST_Z $((SOUL_X + 2)) 100 $CHEST_Z minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run fill $SOUL_X 101 $CHEST_Z $SOUL_X 102 $CHEST_Z minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+ctl command "execute in minecraft:the_end run setblock $SOUL_X 101 $CHEST_Z minecraft:soul_campfire[lit=false]" >/dev/null
+ctl wait 4 >/dev/null
+[ "$(block_name "$SOUL_X" 101 "$CHEST_Z")" = "minecraft:soul_campfire" ] \
+    || fail "the block at the soul campfire cell is '$(block_name "$SOUL_X" 101 "$CHEST_Z")', not a soul campfire"
+ctl command "execute in minecraft:the_end run data modify block $SOUL_X 101 $CHEST_Z Items set value [{Slot:0b,id:\"minecraft:cobblestone\",count:8},{Slot:1b,id:\"minecraft:dirt\",count:3}]" >/dev/null || fail "filling the soul campfire Items failed"
+ctl wait 6 >/dev/null
+ctl command "execute in minecraft:the_end run data get block $SOUL_X 101 $CHEST_Z" >/dev/null
+ctl wait 4 >/dev/null
+AI_BEFORE=$(ctl messages 40 | jq -r '.chat[]' | grep -F "$SOUL_X, 101, $CHEST_Z has the following block data" | tail -1 || true)
+echo "  soul campfire persisted Items before capture (data get, parsed line): $AI_BEFORE"
+grep -Eq 'Slot:\s*0b' <<<"$AI_BEFORE" || fail "the soul cobblestone entry carries no Slot 0 key: $AI_BEFORE"
+grep -Eq 'count:\s*8' <<<"$AI_BEFORE" || fail "the soul cobblestone entry is not count 8: $AI_BEFORE"
+grep -qF 'minecraft:dirt' <<<"$AI_BEFORE" || fail "the soul Items before capture lack the dirt entry: $AI_BEFORE"
+grep -Eq 'Slot:\s*1b' <<<"$AI_BEFORE" || fail "the soul dirt entry carries no Slot 1 key: $AI_BEFORE"
+grep -Eq 'count:\s*3' <<<"$AI_BEFORE" || fail "the soul dirt entry is not count 3: $AI_BEFORE"
+grep -qF 'id: "minecraft:campfire"' <<<"$AI_BEFORE" || fail "the soul persisted entity id is not minecraft:campfire: $AI_BEFORE"
+FILTER_SLOT_AI=$(ctl inventory | jq -r '[.hotbar[] | select(.item == "rftoolsbase:filter_module")][0].slot')
+if [ -z "$FILTER_SLOT_AI" ] || [ "$FILTER_SLOT_AI" = null ]; then
+    echo "  soul diag: filter_module absent after earlier legs (parsed hotbar): $(ctl inventory | jq -c '.hotbar')"
+    ctl give rftoolsbase:filter_module 1 >/dev/null || fail "giving a fresh filter module for the soul capture failed"
+    ctl wait 4 >/dev/null
+    FILTER_SLOT_AI=$(ctl inventory | jq -r '[.hotbar[] | select(.item == "rftoolsbase:filter_module")][0].slot')
+fi
+[ -n "$FILTER_SLOT_AI" ] && [ "$FILTER_SLOT_AI" != null ] \
+    || fail "no hotbar filter_module for the soul capture: $(ctl inventory | jq -c '{hotbar,main}')"
+ctl select $((FILTER_SLOT_AI + 1)) >/dev/null
+ctl wait 3 >/dev/null
+AI_HELD=$(ctl inventory | jq -c --argjson s "$FILTER_SLOT_AI" '[.hotbar[] | select(.slot == $s)]')
+echo "  soul held entry before capture (parsed): $AI_HELD"
+grep -qF '"item":"rftoolsbase:filter_module"' <<<"$AI_HELD" || fail "the held slot $FILTER_SLOT_AI is not the filter module: $AI_HELD"
+ctl key shift down >/dev/null
+ctl wait 3 >/dev/null
+[ "$(ctl state | jq -r '.player.sneaking')" = "true" ] || fail "the player is not sneaking with shift held (AI capture)"
+AI_REPLY=""
+for _try in 1 2 3 4; do
+    ctl command "execute in minecraft:the_end run tp @s $((SOUL_X - 2)).5 101 ${CHEST_Z}.5" >/dev/null
+    ctl wait 3 >/dev/null
+    echo "  soul campfire player pos before interact (try $_try): $(ctl state | jq -c '.player.position // .position // {}')"
+    AI_REPLY=$(ctl interact "$SOUL_X" 101 "$CHEST_Z" west 2>&1) || true
+    echo "  soul campfire sneak interact (west, try $_try) reply: $AI_REPLY"
+    grep -q '"ok":true' <<<"$AI_REPLY" && grep -q '"screen":"container"' <<<"$AI_REPLY" && break
+    ctl wait 6 >/dev/null
+done
+grep -q '"screen":"container"' <<<"$AI_REPLY" || fail "the sneak soul campfire capture click opened no container screen"
+ctl wait 2 >/dev/null
+ctl key shift up >/dev/null
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the soul campfire capture opened no menu (screen=$(ctl state | jq -r '.screen // \"\"'))"
+ctl wait 3 >/dev/null
+AI_AFTER=$(ctl inventory | jq -c '[.hotbar[], .main[] | select(.item == "rftoolsbase:filter_module")]')
+echo "  filter entry after the soul campfire capture (parsed): $AI_AFTER"
+AI_EXPECTED="[{\"components\":\"{\\\"rftoolsbase:filter\\\":{items:[{count:8,id:\\\"minecraft:cobblestone\\\"},{count:3,id:\\\"minecraft:dirt\\\"}],mode:\\\"Whitelist\\\"}}\",\"count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":$FILTER_SLOT_AI}]"
+echo "  filter entry expected after the soul campfire capture (parsed): $AI_EXPECTED"
+if [ "$SELFTEST_S17" = 1 ]; then
+    echo "(selftest_s17: asserting the soul campfire capture captured nothing)"
+    [ "$AI_AFTER" != "$AI_EXPECTED" ] \
+        || fail "SELFTEST: the sneak soul campfire click captured cobblestone x8 + dirt x3 into the held module, so the assertion is alive (observed $AI_AFTER)"
+fi
+[ "$AI_AFTER" = "$AI_EXPECTED" ] \
+    || fail "the soul campfire capture did not write exactly the merged contents: got $AI_AFTER, expected $AI_EXPECTED"
+AI_CAPTURE_TITLE=$(ctl screen | screen_title)
+AI_CAPTURE_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed capture title: '$AI_CAPTURE_TITLE' slots: $AI_CAPTURE_SLOTS"
+[ "$AI_CAPTURE_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the soul campfire capture title is '$AI_CAPTURE_TITLE', expected 'Mode: Whitelist (2 entries)'"
+[ "$AI_CAPTURE_SLOTS" = '[{"slot":300,"item":"minecraft:cobblestone","count":1},{"slot":301,"item":"minecraft:dirt","count":1}]' ] \
+    || fail "the soul campfire capture slots are $AI_CAPTURE_SLOTS"
+AI_LINE=$(ctl messages 30 | jq -r '.chat[]' | grep -Fx "Filter captured Mode: Whitelist: minecraft:cobblestone x8, minecraft:dirt x3" | head -1 || true)
+echo "  parsed capture line: '$AI_LINE'"
+[ "$AI_LINE" = "Filter captured Mode: Whitelist: minecraft:cobblestone x8, minecraft:dirt x3" ] \
+    || fail "the soul campfire capture line is '$AI_LINE'"
+AI_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-filter-soulcampfire-screen.png"
+ctl screenshot "$AI_SHOT" >/dev/null 2>&1 || echo "  (soul campfire screenshot refused: $AI_SHOT)"
+echo "  soul campfire screenshot: $AI_SHOT"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "== AI read-back: the soul campfire is unchanged and a plain use reopens the captured view =="
+ctl command "execute in minecraft:the_end run data get block $SOUL_X 101 $CHEST_Z" >/dev/null
+ctl wait 4 >/dev/null
+AI_AFTER_ITEMS=$(ctl messages 40 | jq -r '.chat[]' | grep -F "$SOUL_X, 101, $CHEST_Z has the following block data" | tail -1 || true)
+echo "  soul campfire persisted Items after capture (data get, parsed line): $AI_AFTER_ITEMS"
+[ "$AI_AFTER_ITEMS" = "$AI_BEFORE" ] \
+    || fail "the soul campfire persisted Items changed across the capture: before $AI_BEFORE, after $AI_AFTER_ITEMS"
+ctl select $((FILTER_SLOT_AI + 1)) >/dev/null
+ctl wait 3 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $X0.5 101 0.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact "$X0" 100 0 up >/dev/null || fail "the plain filter use after the soul campfire capture failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the plain filter use after the soul campfire capture opened no menu (screen=$(ctl state | jq -r '.screen // \"\"'))"
+ctl wait 3 >/dev/null
+AI_READ_TITLE=$(ctl screen | screen_title)
+AI_READ_SLOTS=$(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null) | {slot, item, count}]')
+echo "  parsed read-back title: '$AI_READ_TITLE' slots: $AI_READ_SLOTS"
+[ "$AI_READ_TITLE" = "Mode: Whitelist (2 entries)" ] \
+    || fail "the read-back title after the soul campfire capture is '$AI_READ_TITLE'"
+[ "$AI_READ_SLOTS" = '[{"slot":300,"item":"minecraft:cobblestone","count":1},{"slot":301,"item":"minecraft:dirt","count":1}]' ] \
+    || fail "the read-back slots after the soul campfire capture are $AI_READ_SLOTS"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+echo "  soul campfire done: sneak capture wrote exactly the merged contents (component, title, line exact), persisted Items unchanged exact, plain read-back exact"
+
+echo "== AJ: machine admission (slot 0 shards only, slot 1 one machine; hopper path + menu) =="
+AJ_Z=4
+place_machine "$SX" 101 $AJ_Z
+# --- the hopper path (can_place_item): dirt is refused, a shard moves in ---
+ctl setblock "$SX" 102 $AJ_Z "minecraft:hopper[facing=down]" >/dev/null
+ctl wait 4 >/dev/null
+ctl command "item replace block $SX 102 $AJ_Z container.0 with minecraft:dirt 1" >/dev/null
+ctl wait 40 >/dev/null
+info "$SX" 101 $AJ_Z
+[ "$SHARD_COUNT" = 0 ] || fail "a hopper put dirt into the shard slot ($SHARD_COUNT)"
+ctl command "data get block $SX 102 $AJ_Z" >/dev/null
+ctl wait 4 >/dev/null
+AJ_HOPPER=$(ctl messages 40 | jq -r '.chat[]' | grep -F "$SX, 102, $AJ_Z has the following block data" | tail -1 || true)
+echo "  hopper data after the refused dirt (data get, parsed): $AJ_HOPPER"
+grep -qF 'minecraft:dirt' <<<"$AJ_HOPPER" || fail "the refused dirt left the hopper: $AJ_HOPPER"
+ctl command "item replace block $SX 102 $AJ_Z container.0 with rftoolsbase:dimensionalshard 1" >/dev/null
+ctl wait 40 >/dev/null
+info "$SX" 101 $AJ_Z
+[ "$SHARD_COUNT" = 1 ] || fail "the hopper did not move the shard in ($SHARD_COUNT)"
+ctl command "data get block $SX 102 $AJ_Z" >/dev/null
+ctl wait 4 >/dev/null
+AJ_HOPPER_EMPTY=$(ctl messages 40 | jq -r '.chat[]' | grep -F "$SX, 102, $AJ_Z has the following block data" | tail -1 || true)
+echo "  hopper data after the shard (data get, parsed): $AJ_HOPPER_EMPTY"
+grep -qF 'dimensionalshard' <<<"$AJ_HOPPER_EMPTY" && fail "the shard stayed in the hopper: $AJ_HOPPER_EMPTY"
+# --- the vanilla control: the same hopper does move dirt into a chest ---
+ctl setblock $((SX + 2)) 101 -8 minecraft:chest >/dev/null
+ctl setblock $((SX + 2)) 102 -8 "minecraft:hopper[facing=down]" >/dev/null
+ctl wait 4 >/dev/null
+ctl command "item replace block $((SX + 2)) 102 -8 container.0 with minecraft:dirt 1" >/dev/null
+ctl wait 40 >/dev/null
+ctl command "data get block $((SX + 2)) 101 -8" >/dev/null
+ctl wait 4 >/dev/null
+AJ_CHEST=$(ctl messages 40 | jq -r '.chat[]' | grep -F "$((SX + 2)), 101, -8 has the following block data" | tail -1 || true)
+echo "  chest data after the same hopper (data get, parsed): $AJ_CHEST"
+grep -qF 'minecraft:dirt' <<<"$AJ_CHEST" || fail "the control hopper did not move dirt into the chest: $AJ_CHEST"
+# --- the menu path (menu_slot_rules): dirt refused, one machine, shard tops up ---
+ctl command "clear @s" >/dev/null
+ctl command "item replace entity @s hotbar.3 with minecraft:dirt 1" >/dev/null
+ctl command "item replace entity @s hotbar.4 with rftoolsbase:dimensionalshard 1" >/dev/null
+ctl command "item replace entity @s hotbar.5 with rftoolsbase:machine_infuser 3" >/dev/null
+ctl select 1 >/dev/null
+ctl wait 4 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((SX - 2)).5 101 $AJ_Z.5" >/dev/null
+ctl wait 4 >/dev/null
+ctl look-at-block "$SX" 101 $AJ_Z >/dev/null
+ctl interact "$SX" 101 $AJ_Z >/dev/null || fail "the machine menu click failed"
+ctl wait-for screen container --timeout 10 >/dev/null 2>&1 \
+    || fail "the machine opened no menu (screen=$(ctl state | jq -r '.screen // ""'))"
+ctl wait 4 >/dev/null
+AJ_MENU=$(ctl screen)
+echo "  machine menu: $(jq -c '[.slots[]? | select(.item != null) | {slot,item,count}]' <<<"$AJ_MENU")"
+# The menu's own container slots are the 300+ range (the platform's native-slot
+# convention these legs already parse in phases M/N/R); the player inventory is
+# below it, so a shift-click's direction is decided by the slot's range.
+AJ_SLOT0=$(jq -r '[.slots[] | select(.slot >= 300 and .item == "rftoolsbase:dimensionalshard")][0].slot // empty' <<<"$AJ_MENU")
+[ -n "$AJ_SLOT0" ] || fail "machine slot 0 does not hold the shard in the menu: $(jq -c '.slots' <<<"$AJ_MENU")"
+AJ_SLOT1=$((AJ_SLOT0 + 1))
+AJ_DIRT_SLOT=$(jq -r '[.slots[] | select(.item == "minecraft:dirt")][0].slot // empty' <<<"$AJ_MENU")
+[ -n "$AJ_DIRT_SLOT" ] || fail "the dirt stack is not in the menu: $(jq -c '.slots' <<<"$AJ_MENU")"
+[ "$AJ_DIRT_SLOT" -lt 300 ] || fail "the dirt stack is not in a player slot ($AJ_DIRT_SLOT): $(jq -c '.slots' <<<"$AJ_MENU")"
+ctl click-slot "$AJ_DIRT_SLOT" shift >/dev/null || fail "the dirt shift-click failed"
+ctl wait 6 >/dev/null
+AJ_AFTER_DIRT=$(ctl screen)
+echo "  menu after the dirt shift-click: $(jq -c '[.slots[]? | select(.item != null) | {slot,item,count}]' <<<"$AJ_AFTER_DIRT")"
+AJ_DIRT_REFUSED=0
+AJ_DIRTS=$(jq -r '[.slots[] | select(.item == "minecraft:dirt")] | length' <<<"$AJ_AFTER_DIRT")
+if [ "$AJ_DIRTS" = 1 ] \
+    && jq -e --argjson s "$AJ_DIRT_SLOT" '.slots[] | select(.slot == $s and .item == "minecraft:dirt" and .count == 1)' <<<"$AJ_AFTER_DIRT" >/dev/null \
+    && jq -e --argjson s "$AJ_SLOT0" '.slots[] | select(.slot == $s and .item == "rftoolsbase:dimensionalshard" and .count == 1)' <<<"$AJ_AFTER_DIRT" >/dev/null; then
+    AJ_DIRT_REFUSED=1
+fi
+if [ "$SELFTEST_S18" = 1 ]; then
+    echo "(selftest_s18: asserting the dirt shift-click was admitted)"
+    [ "$AJ_DIRT_REFUSED" != 1 ] \
+        || fail "SELFTEST: the dirt shift-click into the machine menu was refused, so the assertion is alive (observed dirt still in slot $AJ_DIRT_SLOT, machine slot 0 unchanged)"
+fi
+[ "$AJ_DIRT_REFUSED" = 1 ] \
+    || fail "the dirt shift-click was not refused: $(jq -c '[.slots[]? | select(.item != null) | {slot,item,count}]' <<<"$AJ_AFTER_DIRT")"
+AJ_M_SLOT=$(jq -r '[.slots[] | select(.slot < 300 and .item == "rftoolsbase:machine_infuser")][0].slot // empty' <<<"$AJ_AFTER_DIRT")
+[ -n "$AJ_M_SLOT" ] || fail "the machine stack is not in a player slot: $(jq -c '.slots' <<<"$AJ_AFTER_DIRT")"
+ctl click-slot "$AJ_M_SLOT" shift >/dev/null || fail "the machine shift-click failed"
+ctl wait 6 >/dev/null
+AJ_AFTER_M=$(ctl screen)
+echo "  menu after the machine shift-click: $(jq -c '[.slots[]? | select(.item != null) | {slot,item,count}]' <<<"$AJ_AFTER_M")"
+jq -e --argjson s "$AJ_SLOT1" '.slots[] | select(.slot == $s and .item == "rftoolsbase:machine_infuser" and .count == 1)' <<<"$AJ_AFTER_M" >/dev/null \
+    || fail "machine slot 1 did not cap the machine stack at one: $(jq -c '.slots' <<<"$AJ_AFTER_M")"
+jq -e --argjson s "$AJ_M_SLOT" '.slots[] | select(.slot == $s and .item == "rftoolsbase:machine_infuser" and .count == 2)' <<<"$AJ_AFTER_M" >/dev/null \
+    || fail "the player machine stack is not the expected 2 left after the cap: $(jq -c '.slots' <<<"$AJ_AFTER_M")"
+AJ_SH_SLOT=$(jq -r '[.slots[] | select(.slot < 300 and .item == "rftoolsbase:dimensionalshard")][0].slot // empty' <<<"$AJ_AFTER_M")
+[ -n "$AJ_SH_SLOT" ] || fail "the player shard is not in a player slot: $(jq -c '.slots' <<<"$AJ_AFTER_M")"
+ctl click-slot "$AJ_SH_SLOT" shift >/dev/null || fail "the shard shift-click failed"
+ctl wait 6 >/dev/null
+AJ_AFTER_SH=$(ctl screen)
+echo "  menu after the shard shift-click: $(jq -c '[.slots[]? | select(.item != null) | {slot,item,count}]' <<<"$AJ_AFTER_SH")"
+jq -e --argjson s "$AJ_SLOT0" '.slots[] | select(.slot == $s and .item == "rftoolsbase:dimensionalshard" and .count == 2)' <<<"$AJ_AFTER_SH" >/dev/null \
+    || fail "machine slot 0 did not take the second shard: $(jq -c '.slots' <<<"$AJ_AFTER_SH")"
+AJ_SHOT="${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}/rftoolsbase-machine-menu.png"
+ctl screenshot "$AJ_SHOT" >/dev/null 2>&1 || echo "  (machine menu screenshot refused: $AJ_SHOT)"
+echo "  machine menu screenshot: $AJ_SHOT"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+info "$SX" 101 $AJ_Z
+[ "$SHARD_COUNT" = 2 ] || fail "the machine holds $SHARD_COUNT shards after the menu legs, expected 2"
+[ "$TARGET_COUNT" = 1 ] || fail "the machine holds $TARGET_COUNT machines after the menu legs, expected 1"
+echo "  admission done: hopper refused dirt and moved a shard; menu refused dirt, capped slot 1 at one machine and topped slot 0 up to two shards"
+echo "PASS (AJ): the machine admits a shard and refuses dirt on the hopper path (with a vanilla chest hopper control) and in its own menu, and slot 1 holds exactly one machine"
+
+echo "== AK: machine config (defaults written and read; maxInfuse 64 and a malformed file at launch) =="
+AK_Z=14
+# The game folder is the process working directory the harness launches in
+# (`cd "$SCRATCH"` in launch()), not HORIZON_HOME (a cargo-horizon-mod only var).
+AK_CFG=$SCRATCH/config/rftoolsbase-server.toml
+config_line() {
+    say "rftoolsbase config"
+    ctl wait 8 >/dev/null
+    # ctl messages is newest first: head -1 is the fresh readout, not the oldest in the window.
+    ctl messages 40 | jq -r '.chat[]' | grep -F 'Machine Infuser config:' | head -1
+}
+# Restart the game on the same config file: a Server config is read when its
+# world opens, so each value is proven at launch. (The live-reload route is AL's:
+# the 0.2.29 "external edit did not reload" reading of run 49961298372 was the
+# newest-first chat read, fixed there.)
+relaunch() { # relaunch WORLD
+    ctl quit >/dev/null 2>&1 || true
+    sleep 5
+    launch "$1"
+    arena
+}
+[ -f "$AK_CFG" ] || fail "the mod did not write its config file at $AK_CFG"
+AK_TEXT=$(tr '\n' '|' < "$AK_CFG")
+echo "  config file on disk: $AK_TEXT"
+for key in 'maxInfuse = 256' 'usePerTick = 600' 'infuserMaxRF = 60000' 'infuserRFPerTick = 600'; do
+    grep -qF "$key" "$AK_CFG" || fail "the written config lacks '$key': $AK_TEXT"
+done
+AK_LINE=$(config_line)
+echo "  config readout: $AK_LINE"
+[ "$AK_LINE" = "Machine Infuser config: maxInfuse=256 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600" ] \
+    || fail "the loaded config is not the upstream default: $AK_LINE"
+# --- default 256: at block level 64 a shard infuses for 525 FE ---
+place_machine "$SX" 101 $AK_Z
+give_shard "$SX" 101 $AK_Z
+give_machine "$SX" 101 $AK_Z
+set_block_level "$SX" 101 $AK_Z 64
+set_energy "$SX" 101 $AK_Z 600
+ctl wait 40 >/dev/null
+info "$SX" 101 $AK_Z
+expect_energy 75
+expect_shards 0
+expect_level 1
+echo "  default cap 256: a shard at block level 64 infuses (600 - 525 = $ENERGY FE)"
+# --- maxInfuse = 64 at launch: the same level-64 shard is refused ---
+printf '[infuser]\nmaxInfuse = 64\nusePerTick = 600\ninfuserMaxRF = 60000\ninfuserRFPerTick = 600\n' > "$AK_CFG"
+relaunch RFToolsBaseE2EConfig
+AK_LINE=$(config_line)
+echo "  config readout after the relaunch with maxInfuse = 64: $AK_LINE"
+[ "$AK_LINE" = "Machine Infuser config: maxInfuse=64 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600" ] \
+    || fail "the edited config was not loaded at launch: $AK_LINE"
+place_machine "$SX" 101 $AK_Z
+give_shard "$SX" 101 $AK_Z
+give_machine "$SX" 101 $AK_Z
+set_level "$SX" 101 $AK_Z 64
+set_block_level "$SX" 101 $AK_Z 64
+set_energy "$SX" 101 $AK_Z 600
+ctl wait 40 >/dev/null
+info "$SX" 101 $AK_Z
+[ "$MAX_INFUSE" = 64 ] || fail "the info readout still divides by $MAX_INFUSE, expected the loaded 64"
+AK_REFUSED=0
+if [ "$ENERGY" = 600 ] && [ "$SHARD_COUNT" = 1 ] && [ "$TARGET_LEVEL" = 64 ]; then
+    AK_REFUSED=1
+fi
+if [ "$SELFTEST_S19" = 1 ]; then
+    echo "(selftest_s19: asserting the level-64 shard was admitted under maxInfuse 64)"
+    [ "$AK_REFUSED" != 1 ] \
+        || fail "SELFTEST: the shard at block level 64 was refused under maxInfuse 64, so the assertion is alive (observed shard=$SHARD_COUNT energy=$ENERGY target=$TARGET_LEVEL) (selftest, must fail)"
+fi
+[ "$AK_REFUSED" = 1 ] \
+    || fail "the level-64 shard was not refused under maxInfuse 64 (shard=$SHARD_COUNT energy=$ENERGY target=$TARGET_LEVEL)"
+echo "  capped at 64: still $ENERGY FE and $SHARD_COUNT shard, item $TARGET_LEVEL"
+# --- a malformed file at launch falls back to the defaults: level 64 infuses again ---
+printf '[infuser\nmaxInfuse = banana\n' > "$AK_CFG"
+relaunch RFToolsBaseE2EMalformed
+AK_LINE=$(config_line)
+echo "  config readout after the relaunch with a malformed file: $AK_LINE"
+[ "$AK_LINE" = "Machine Infuser config: maxInfuse=256 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600" ] \
+    || fail "the malformed config did not fall back to the defaults: $AK_LINE"
+place_machine "$SX" 101 $AK_Z
+give_shard "$SX" 101 $AK_Z
+give_machine "$SX" 101 $AK_Z
+set_block_level "$SX" 101 $AK_Z 64
+set_energy "$SX" 101 $AK_Z 600
+ctl wait 40 >/dev/null
+info "$SX" 101 $AK_Z
+expect_energy 75
+expect_shards 0
+expect_level 1
+echo "  malformed fallback: the level-64 shard infuses (600 - 525 = $ENERGY FE), item $TARGET_LEVEL"
+# Leave the scratch config at its default text.
+printf '%s' "$(cat <<'TOML'
+# RFToolsBase machine settings (upstream's infuser server config).
+[infuser]
+# The highest infused level a machine can take.
+maxInfuse = 256
+# The FE one infusion costs at infused level 0.
+usePerTick = 600
+# The Machine Infuser's FE buffer.
+infuserMaxRF = 60000
+# The most FE one insert moves into the buffer.
+infuserRFPerTick = 600
+TOML
+)" > "$AK_CFG" 2>/dev/null || true
+echo "PASS (AK): the config file is written with upstream's four defaults and read back exact; a maxInfuse of 64 at launch is live (a level-64 shard refused) where the default 256 infuses it; a malformed file falls back to the defaults"
+
+echo "== AL: config reload (external-edit control; a host-service write reloads live) =="
+AL_Z=-12
+AL_CFG=$SCRATCH/config/rftoolsbase-server.toml
+AL_DEFAULT_LINE="Machine Infuser config: maxInfuse=256 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600"
+# The external-edit control: a plain shell rewrite of the file on disk (the
+# measured no-op of run 49961298372 is re-measured, not assumed).
+printf '[infuser]\nmaxInfuse = 64\nusePerTick = 600\ninfuserMaxRF = 60000\ninfuserRFPerTick = 600\n' > "$AL_CFG"
+echo "  external edit on disk: $(tr '\n' '|' < "$AL_CFG")"
+AL_EXTERNAL=$(config_line)
+for _ in $(seq 1 10); do
+    if [ "$AL_EXTERNAL" = "$AL_DEFAULT_LINE" ]; then
+        ctl wait 10 >/dev/null
+        AL_EXTERNAL=$(config_line)
+    else
+        break
+    fi
+done
+echo "  external edit readout after the polls: $AL_EXTERNAL"
+# ctl messages is newest first; the 0.2.29 run read the oldest matching line and
+# called the reload a no-op. With the fixed read the edit must reload.
+[ "$AL_EXTERNAL" = "Machine Infuser config: maxInfuse=64 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600" ] \
+    || fail "the external config edit did not reload live: $AL_EXTERNAL"
+# Through the mod's own checked config service: the route the pin tests. The
+# command writes the file only; the loaded config changes only if the pin's
+# reload poll dispatches config_reloading.
+say "rftoolsbase config set maxInfuse 32"
+ctl wait 8 >/dev/null
+AL_REPLY=$(ctl messages 20 | jq -r '.chat[]' | grep -F 'Config written:' | head -1)
+echo "  config set reply: $AL_REPLY"
+[ "$AL_REPLY" = "Config written: maxInfuse=32 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600" ] \
+    || fail "the config set command did not report its write: $AL_REPLY"
+AL_TARGET_LINE="Machine Infuser config: maxInfuse=32 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600"
+AL_HOST=$(config_line)
+for _ in $(seq 1 10); do
+    if [ "$AL_HOST" = "$AL_TARGET_LINE" ]; then
+        break
+    fi
+    ctl wait 10 >/dev/null
+    AL_HOST=$(config_line)
+done
+echo "  readout after the service write: $AL_HOST"
+if [ "$SELFTEST_S20" = 1 ]; then
+    echo "(selftest_s20: asserting the service-written config did NOT reload)"
+    [ "$AL_HOST" != "$AL_TARGET_LINE" ] \
+        || fail "SELFTEST: the config written through the mod's own service reloaded to maxInfuse=32, so the assertion is alive (observed $AL_HOST) (selftest, must fail)"
+fi
+[ "$AL_HOST" = "$AL_TARGET_LINE" ] || fail "the config written through the mod's own service did not reload live: $AL_HOST"
+# The machine enforces the reloaded cap: a level-64 shard is clamped to 32 and refused.
+place_machine "$SX" 101 $AL_Z
+give_shard "$SX" 101 $AL_Z
+give_machine "$SX" 101 $AL_Z
+set_level "$SX" 101 $AL_Z 64
+set_block_level "$SX" 101 $AL_Z 64
+set_energy "$SX" 101 $AL_Z 600
+ctl wait 40 >/dev/null
+info "$SX" 101 $AL_Z
+[ "$MAX_INFUSE" = 32 ] || fail "the info readout divides by $MAX_INFUSE, expected the reloaded 32"
+[ "$ENERGY" = 600 ] || fail "the machine spent $((600 - ENERGY)) FE though the item is at the reloaded cap"
+[ "$SHARD_COUNT" = 1 ] || fail "the shard was consumed though the item is at the reloaded cap"
+[ "$TARGET_LEVEL" = 32 ] || fail "the target item reads level $TARGET_LEVEL, expected the clamped 32"
+echo "  cap 32 from the reloaded config: still $ENERGY FE and $SHARD_COUNT shard, item $TARGET_LEVEL"
+# Leave the scratch config at its default text.
+printf '%s' "$(cat <<'TOML'
+# RFToolsBase machine settings (upstream's infuser server config).
+[infuser]
+# The highest infused level a machine can take.
+maxInfuse = 256
+# The FE one infusion costs at infused level 0.
+usePerTick = 600
+# The Machine Infuser's FE buffer.
+infuserMaxRF = 60000
+# The most FE one insert moves into the buffer.
+infuserRFPerTick = 600
+TOML
+)" > "$AL_CFG" 2>/dev/null || true
+echo "PASS (AL): a config written through the mod's own service reloads live (maxInfuse 32 read back, a level-64 shard refused at it) with the external-edit control recorded"
+
+echo "== AM: the information screen reads the facing machine's energy =="
+AM_Z=4
+AM_X=$((SX - 1))
+AM_SHOT_DIR=${SHOT_DIR:-${E2E_TMP:-/tmp/opencode}}
+SCREEN_NONCE=0
+# `/rftoolsbase screen X Y Z`: the screen's line from its synced block entity
+# data (the same compound the client copy holds), then the parsed fields.
+screen_info() { # screen_info X Y Z
+    SCREEN_NONCE=$((SCREEN_NONCE + 1))
+    say "rftoolsbase screen $1 $2 $3 $SCREEN_NONCE"
+    ctl wait 12 >/dev/null
+    SCREEN_LINE=$(ctl messages 20 | jq -r '.chat[]' | grep -m1 "nonce=$SCREEN_NONCE" || true)
+    [ -n "$SCREEN_LINE" ] || fail "no fresh /rftoolsbase screen reply for nonce $SCREEN_NONCE: $(ctl messages 8 | jq -c '.chat')"
+    echo "  $SCREEN_LINE" >&2
+}
+place_screen() { # place_screen X Y Z (the player stands west, so it faces west)
+    local x=$1 y=$2 z=$3 reply state
+    ctl command "item replace entity @s hotbar.0 with rftoolsbase:information_screen 1" >/dev/null
+    ctl wait 4 >/dev/null
+    ctl select 1 >/dev/null
+    ctl wait 2 >/dev/null
+    ctl command "execute in minecraft:the_end run tp @s $((x - 2)).5 $y ${z}.5" >/dev/null
+    ctl wait 6 >/dev/null
+    ctl look-at-block "$x" $((y - 1)) "$z" up >/dev/null
+    ctl wait 2 >/dev/null
+    if ! reply=$(ctl place "$x" "$y" "$z" --item rftoolsbase:information_screen 2>&1); then
+        # Same mob-in-the-cell flake as place_machine: clear and retry once.
+        echo "  screen place at $x,$y,$z failed once ($(tr -d '\n' <<<"$reply" | cut -c1-200)); clearing entities and retrying" >&2
+        ctl command "execute in minecraft:the_end run kill @e[type=!player,x=$x,y=$y,z=$z,distance=..3]" >/dev/null
+        ctl wait 6 >/dev/null
+        ctl look-at-block "$x" $((y - 1)) "$z" up >/dev/null
+        ctl wait 2 >/dev/null
+        reply=$(ctl place "$x" "$y" "$z" --item rftoolsbase:information_screen 2>&1) \
+            || fail "ctl place of the information_screen at $x,$y,$z failed: $(tr -d '\n' <<<"$reply" | cut -c1-300)"
+    fi
+    ctl wait 10 >/dev/null
+    state=$(ctl block "$x" "$y" "$z" | jq -r '.state // empty')
+    echo "  screen placed at [$x, $y, $z]: $state"
+    [ "$state" = "rftoolsbase:information_screen[facing=west]" ] \
+        || fail "the screen at $x,$y,$z did not place facing west (got '$state')"
+}
+# A fresh pair away from the other phases: the infuser at [202,101,4] holding 600 FE.
+place_machine "$SX" 101 $AM_Z
+set_energy "$SX" 101 $AM_Z 600
+place_screen "$AM_X" 101 $AM_Z
+screen_info "$AM_X" 101 $AM_Z
+AM_READ=0
+if echo "$SCREEN_LINE" | grep -q 'energy=600 capacity=60000 mode=power'; then AM_READ=1; fi
+if [ "$SELFTEST_S21" = 1 ]; then
+    echo "(selftest_s21: asserting the screen did NOT read 600 FE from the facing machine)"
+    [ "$AM_READ" != 1 ] \
+        || fail "SELFTEST: the screen read energy=600 capacity=60000 mode=power from the facing machine, so the assertion is alive (observed $SCREEN_LINE) (selftest, must fail)"
+fi
+[ "$AM_READ" = 1 ] || fail "the screen did not read the facing machine's 600 FE (line: $SCREEN_LINE)"
+echo "  parsed: $(echo "$SCREEN_LINE" | grep -o 'energy=[^ ]* capacity=[^ ]* mode=[^ ]*')"
+# The power text's frame, read open later from the mirrored shots artifact.
+ctl command "execute in minecraft:the_end run tp @s $((AM_X - 3)).5 101 $AM_Z.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl look-at-block $((AM_X - 1)) 100 $AM_Z up >/dev/null
+ctl wait 8 >/dev/null
+AM_POWER_SHOT=$AM_SHOT_DIR/rftoolsbase-infoscreen-power.png
+ctl screenshot "$AM_POWER_SHOT" >/dev/null 2>&1 || echo "  (power screenshot refused: $AM_POWER_SHOT)"
+echo "  power screenshot: $AM_POWER_SHOT"
+# The wrench toggles the display mode, read back from the same synced data.
+ctl command "item replace entity @s hotbar.0 with rftoolsbase:smartwrench 1" >/dev/null
+ctl wait 4 >/dev/null
+ctl select 1 >/dev/null
+ctl wait 2 >/dev/null
+AM_CLICK=$(ctl interact "$AM_X" 101 $AM_Z west 2>&1) || fail "the wrench click on the information screen failed"
+echo "  wrench click reply: $(tr -d '\n' <<<"$AM_CLICK" | cut -c1-200)"
+ctl wait 8 >/dev/null
+screen_info "$AM_X" 101 $AM_Z
+echo "$SCREEN_LINE" | grep -q 'mode=graph' || fail "the wrench did not toggle the screen to graph mode (line: $SCREEN_LINE)"
+ctl look-at-block $((AM_X - 1)) 100 $AM_Z up >/dev/null
+ctl wait 8 >/dev/null
+AM_GRAPH_SHOT=$AM_SHOT_DIR/rftoolsbase-infoscreen-graph.png
+ctl screenshot "$AM_GRAPH_SHOT" >/dev/null 2>&1 || echo "  (graph screenshot refused: $AM_GRAPH_SHOT)"
+echo "  graph screenshot: $AM_GRAPH_SHOT"
+AM_CLICK2=$(ctl interact "$AM_X" 101 $AM_Z west 2>&1) || fail "the second wrench click on the information screen failed"
+ctl wait 8 >/dev/null
+screen_info "$AM_X" 101 $AM_Z
+echo "$SCREEN_LINE" | grep -q 'mode=power' || fail "the wrench did not toggle the screen back to power mode (line: $SCREEN_LINE)"
+# The differential: the same screen against a plain stone block reads energy=none.
+ctl command "execute in minecraft:the_end run setblock $SX 101 $AM_Z minecraft:stone" >/dev/null
+ctl wait 10 >/dev/null
+screen_info "$AM_X" 101 $AM_Z
+echo "$SCREEN_LINE" | grep -q 'energy=none' || fail "the screen against a plain stone neighbour still reads energy (line: $SCREEN_LINE)"
+echo "PASS (AM): the screen facing the 600 FE infuser reads energy=600 capacity=60000 mode=power from its synced block entity data; a wrench click toggles it to graph and back; against plain stone it reads energy=none"
+
+echo "== AN: the screen's click passes to the block behind it =="
+AN_Z=12
+AN_X=$((SX - 1))
+AN_B=$((AN_X - 1))
+AN_LEVER_SHOT=$AM_SHOT_DIR/rftoolsbase-infoscreen-lever.png
+# A screen facing east (the player east of it) with a lever on a stone floor
+# behind it, at [200, 101, 12].
+ctl command "execute in minecraft:the_end run setblock $AN_B 100 $AN_Z minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run setblock $AN_B 101 $AN_Z minecraft:lever[face=floor,facing=north]" >/dev/null
+ctl command "execute in minecraft:the_end run setblock $AN_X 101 $AN_Z rftoolsbase:information_screen[facing=east]" >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((AN_X + 2)).5 101 $AN_Z.5" >/dev/null
+ctl wait 10 >/dev/null
+ctl command "clear @s" >/dev/null || true
+ctl wait 4 >/dev/null
+AN_SCREEN=$(ctl block $AN_X 101 $AN_Z | jq -r '.state // empty')
+AN_BEFORE=$(ctl block $AN_B 101 $AN_Z | jq -r '.state // empty')
+echo "  screen: $AN_SCREEN"
+echo "  lever before: $AN_BEFORE"
+case "$AN_SCREEN" in
+    rftoolsbase:information_screen*facing=east*) ;;
+    *) fail "the screen at $AN_X,101,$AN_Z is not facing east (got '$AN_SCREEN')" ;;
+esac
+case "$AN_BEFORE" in
+    *lever*powered=false*) ;;
+    *) fail "no unpowered lever behind the screen (got '$AN_BEFORE')" ;;
+esac
+ctl look-at-block $AN_X 101 $AN_Z east >/dev/null
+ctl wait 4 >/dev/null
+AN_CLICK=$(ctl interact $AN_X 101 $AN_Z east 2>&1) || fail "the empty-hand click on the information screen failed"
+echo "  click reply: $(tr -d '\n' <<<"$AN_CLICK" | cut -c1-200)"
+ctl wait 10 >/dev/null
+AN_AFTER=$(ctl block $AN_B 101 $AN_Z | jq -r '.state // empty')
+echo "  lever after: $AN_AFTER"
+AN_TOGGLED=0
+case "$AN_AFTER" in *powered=true*) AN_TOGGLED=1 ;; esac
+if [ "$SELFTEST_S22" = 1 ]; then
+    echo "(selftest_s22: asserting the lever behind the screen did NOT toggle)"
+    [ "$AN_TOGGLED" != 1 ] \
+        || fail "SELFTEST: the click on the screen toggled the lever behind it, so the assertion is alive (observed $AN_AFTER) (selftest, must fail)"
+fi
+[ "$AN_TOGGLED" = 1 ] || fail "the click on the screen did not pass to the lever behind it (before: $AN_BEFORE, after: $AN_AFTER)"
+# The frame: the powered lever seen from the open side, read open after the mirror.
+ctl command "execute in minecraft:the_end run tp @s $((AN_B - 2)).5 101 $AN_Z.5" >/dev/null
+ctl wait 6 >/dev/null
+ctl look-at-block $AN_B 101 $AN_Z west >/dev/null
+ctl wait 6 >/dev/null
+ctl screenshot "$AN_LEVER_SHOT" >/dev/null 2>&1 || echo "  (lever screenshot refused: $AN_LEVER_SHOT)"
+echo "  lever screenshot: $AN_LEVER_SHOT"
+# The lever is a real control: a direct click toggles it back.
+AN_DIRECT=$(ctl interact $AN_B 101 $AN_Z west 2>&1) || fail "the direct click on the lever failed"
+echo "  direct click reply: $(tr -d '\n' <<<"$AN_DIRECT" | cut -c1-160)"
+ctl wait 10 >/dev/null
+AN_BACK=$(ctl block $AN_B 101 $AN_Z | jq -r '.state // empty')
+echo "  lever after a direct click: $AN_BACK"
+case "$AN_BACK" in
+    *powered=false*) ;;
+    *) fail "the direct click did not toggle the lever back (got '$AN_BACK')" ;;
+esac
+# The control: the same click on the screen with stone behind changes nothing.
+ctl command "execute in minecraft:the_end run setblock $AN_B 101 $AN_Z minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((AN_X + 2)).5 101 $AN_Z.5" >/dev/null
+ctl wait 8 >/dev/null
+ctl interact $AN_X 101 $AN_Z east >/dev/null 2>&1 || true
+ctl wait 10 >/dev/null
+AN_CONTROL=$(ctl block $AN_B 101 $AN_Z | jq -r '.state // .name // empty')
+echo "  behind the screen after the control click: $AN_CONTROL"
+case "$AN_CONTROL" in
+    minecraft:stone*) ;;
+    *) fail "the click on the screen against stone changed the block behind (got '$AN_CONTROL')" ;;
+esac
+# The menu half: a chest behind the screen opens for the player through the
+# same forward (the connectionless actor cannot open it; the screen's tick
+# opens the behind block's own menu for the player instead).
+AN_CZ=10
+ctl command "execute in minecraft:the_end run setblock $AN_B 101 $AN_CZ minecraft:chest" >/dev/null
+ctl command "execute in minecraft:the_end run setblock $AN_X 101 $AN_CZ rftoolsbase:information_screen[facing=east]" >/dev/null
+ctl command "execute in minecraft:the_end run tp @s $((AN_X + 2)).5 101 $AN_CZ.5" >/dev/null
+ctl wait 10 >/dev/null
+ctl command "clear @s" >/dev/null || true
+ctl wait 4 >/dev/null
+ctl look-at-block $AN_X 101 $AN_CZ east >/dev/null
+ctl wait 4 >/dev/null
+ctl interact $AN_X 101 $AN_CZ east >/dev/null 2>&1 || true
+ctl wait-for screen container --timeout 15 >/dev/null \
+    || fail "the chest behind the screen did not open its menu (screen=$(ctl state | jq -r '.screen // ""'))"
+echo "  the chest behind the screen opened its menu for the player"
+ctl close >/dev/null
+ctl wait 6 >/dev/null
+# The control: the same screen against stone opens no menu.
+ctl command "execute in minecraft:the_end run setblock $AN_B 101 $AN_CZ minecraft:stone" >/dev/null
+ctl wait 6 >/dev/null
+ctl interact $AN_X 101 $AN_CZ east >/dev/null 2>&1 || true
+ctl wait 10 >/dev/null
+[ "$(ctl state | jq -r '.screen // empty')" != container ] \
+    || fail "the screen against stone opened a menu"
+echo "PASS (AN): an empty-hand click on the information screen toggles the lever behind it (powered=false -> true), a direct click toggles it back, a chest behind it opens its menu for the player, and the same click against a stone neighbour changes nothing and opens nothing"
+
+echo "PASS: a fresh machine is empty; 599 FE is one short of a shard's 600; exactly 600 infuses one shard and raises the item 0->1; at block level 255 a shard costs 301 FE (600->299) while the item still goes 0->1; at item level 256 a shard is refused; a non-shard is refused; an item infused to 100 placed as a block makes a shard cost 482 FE (600->118, 0->1); the carried machine_frame recipe crafts with a stone-centre control empty; infused_diamond (8 shards + diamond) and infused_enderpearl (8 shards + pearl) craft x1 with ingredients consumed and parsed inventory entries; information_screen crafts (3 glass panes, 2 redstone, machine_base), places and reads back as rftoolsbase:information_screen with a horizontal facing, the neighbouring cell reading air; smartwrench crafts x1 (1 iron ingot + 2 lapis) with ingredients consumed, a right-click on the machine turns its facing one quarter turn with every info number unchanged exact and the wrench still held, and the same right-click on stone changes nothing; filter_module crafts x1 (hopper, iron ingot, paper, 2 redstone) with ingredients consumed, a sneak right-click on a chest holding diamond x3+x2 and emerald x5 captures it (screen title 'Mode: Whitelist (2 entries)', slots the two distinct ids, capture line merging diamond x5 and emerald x5), a plain use reopens that exact read view from the module, the chest contents stay exact, and an empty-hand sneak click changes neither the stored filter nor the chest; crafting_card crafts x8 (2 paper, redstone, crafting table) with ingredients consumed, its GUI stores the machine_frame recipe on the card (parsed component and store line exact, ingredients returned), and empty-card and stone-grid closes store nothing; the smartwrench toggles in air between rftoolsbase:smartwrench and rftoolsbase:smartwrench_select (exact parsed held entries flip and back in the same slot, focus then wrench announcements exact); the smartwrench sneak pickup removes the placed machine to minecraft:air and returns its item x1 carrying rftoolsbase:machine_data + rftoolsbase:infused, re-placing it reads back the exact pre-pickup numbers, and a sneak click on stone picks nothing up; the filter module's sneak click on the placed machine_infuser merges exactly rftoolsbase:machine_infuser x1 into its captured diamond/emerald entries (parsed component, entry line and 3-entry read view exact) with the block state and numbers unchanged, while sneak clicks in air and on the chest leave the parsed filter entry unchanged exact; the filter GUI mode toggle flips the captured module Whitelist->Blacklist (parsed component, title 'Mode: Blacklist (2 entries)' and toggle line exact) and back to the exact captured entry, and the same click on a fresh module stores nothing; the filter GUI entry-remove click on the emerald display slot removes exactly that entry (parsed component diamond x5 only with mode Whitelist unchanged, title 'Mode: Whitelist (1 entry)', remove line and one-slot view exact), a second click on the emptied slot changes nothing, the same click on a fresh module's empty display slot stores nothing, and a chest recapture restores the captured entry exact; the filter GUI entry-add click on a filled emerald player slot merges exactly that stack back (parsed component diamond x5 plus emerald x5 Whitelist exact, title 'Mode: Whitelist (2 entries)', add line exact), while empty player-slot clicks on the captured and on a fresh module store nothing; the filter GUI sneak-click tag branch appends exactly the clicked redstone stack tag as a hash-prefixed entry (parsed component with the trim_materials tag entry at count 1 and mode unchanged, title 'Mode: Whitelist (3 entries)', tag line exact), a plain click on the same slot then appends the redstone stack itself as in the add leg, and sneak clicks on empty slots store nothing on the captured or a fresh module; the filter GUI damage toggle flips the damage must-match flag on the captured entries (parsed component gains damage:1b with entries, mode and title unchanged, toggle line exact) and back to the exact pre-toggle entry, and the same click on a fresh module stores nothing; the filter GUI components toggle flips the components must-match flag (parsed component gains components:1b with entries, mode, damage flag and title unchanged, toggle line exact), survives a damage toggle round-trip and an entry remove exact, toggles back exact, and the same click on a fresh module stores nothing; the filter GUI mod toggle flips the mod must-match flag (parsed component gains mod:1b with entries, mode, damage, components and title unchanged, toggle line exact), survives damage and components round-trips and one entry add exact, toggles back exact, and the same click on a fresh module stores nothing; the filter GUI expand-to-tags sneak click replaces the diamond entry by its deduped tags (parsed component with the tag entries appended and mode unchanged, title 'Mode: Whitelist (6 entries)', expand line exact), a plain click on the same slot still removes as in the remove leg, and expanding a tag entry or a fresh module slot stores nothing; a sneak-click on a filled barrel captures exactly its merged contents (parsed component gold_ingot x7 plus iron_ingot x2 Whitelist exact, capture line and read-back title exact) with the barrel contents unchanged; a sneak-click on a filled red shulker box captures exactly its merged contents (parsed component coal x6 plus lapis_lazuli x4 Whitelist exact, capture line and read-back title exact) with the shulker contents unchanged; a sneak-click on a filled hopper with nothing feeding it captures exactly its merged contents (parsed component gold_nugget x9 plus flint x3 Whitelist exact, capture line and read-back title exact) with the hopper snapshot unchanged; a sneak-click on a filled dispenser captures exactly its merged contents (parsed component arrow x11 plus snowball x5 Whitelist exact, capture line and read-back title exact) with the dispenser contents unchanged; a sneak-click on a filled dropper captures exactly its merged contents (parsed component egg x4 plus ender_pearl x2 Whitelist exact, capture line and read-back title exact) with the dropper contents unchanged; a sneak-click on a filled furnace with nothing feeding it and no fuel captures exactly its merged contents (parsed component cobblestone x8 plus dirt x3 Whitelist exact, capture line and read-back title exact) with the furnace snapshot unchanged; a sneak-click on a filled brewing stand captures exactly its merged contents (parsed component glass_bottle x3 plus gunpowder x2 Whitelist exact, capture line and read-back title exact) with the stand contents unchanged; a sneak-click on a filled crafter captures exactly its merged contents (parsed component oak_planks x6 plus stick x4 Whitelist exact, capture line and read-back title exact) with the crafter contents unchanged; a sneak-click on a filled unlit campfire captures exactly its merged contents (parsed component cobblestone x8 plus dirt x3 Whitelist exact, capture line and read-back title exact) with the campfire contents unchanged; a sneak-click on a filled unlit soul campfire captures exactly its merged contents (persisted campfire-entity Items quoted before/after byte-identical, parsed component cobblestone x8 plus dirt x3 Whitelist exact, capture line and read-back title exact); the machine's slots admit a shard only into slot 0 and one machine into slot 1 on the hopper path (with a vanilla chest hopper control) and in its menu, refusing dirt in both); the machine config file is written with upstream's four defaults and read back exact, a maxInfuse of 64 refuses a level-64 shard that the default 256 infuses, and a malformed file falls back to the defaults; a config written through the mod's own service reloads live (maxInfuse 32 read back, a level-64 shard refused at it) with the external-edit control recorded; the information screen facing the 600 FE infuser reads energy=600 capacity=60000 mode=power from its synced block entity data, a wrench click toggles it to graph and back, and against plain stone it reads energy=none; an empty-hand click on the information screen toggles the lever behind it, a direct click toggles it back, a chest behind it opens its menu for the player, and the same click against a stone neighbour changes nothing and opens nothing"

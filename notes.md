@@ -20,7 +20,7 @@ worldgen in this slice).
 
 Pin **`1d63e0a5a37a7a708eb0b32b49bf0dfeb28ed8a9`**, mixins
 **`5a64af938ec86b00d53d16a408aabc0038fb3e57`** (schema 6) — the slice-1 build.
-**Current format:** the flat **SDK package**, version **0.2.21**, mod API `0.2`, at
+**Current format:** the flat **SDK package**, version **0.2.27**, mod API `0.2`, at
 Horizon **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`** / mixins
 **`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`** (re-cut from `11cd443` on
 2026-12-14 for the Filter Module block-entry slice,
@@ -3346,3 +3346,3238 @@ leg); SELFTEST_S12 inverts the capture and fails naming the observed
 entry. Re-measure `blocked(no-neighbour-energy-read)`,
 `blocked(no-smartwrench-selector-block)` and
 `blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module capture from a dropper (2026-12-15, 0.2.22)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/droppercapture-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`,
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `FilterModuleItem.java:62-82` captures any inventory block
+entity (`InventoryTools.isInventory`), dropper included; patchouli
+`tools/filtermodule` states the same inventory rule. Routing table
+now: chest, barrel, shulker family, hopper, dispenser and dropper
+capture; air nothing; every other block (incl. modded containers)
+still adds itself, gated rows only. Saved-`Items` nine-slot read
+measured by the leg: the captured component equals the dropper
+contents parsed before the click (same container family shape as
+the dispenser, phase AC precedent). Aim discipline: the sneak
+interact reply is quoted and must report ok:true before any
+capture assertion, with bounded retries that re-teleport beside the
+target.
+
+### Ladder (pin `7ec3f5b`; hosted-first per GH-primary rewind)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/droppercapture-gate/`
+(gate: `gate.log`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | forwarded | exit 101 (`FilterTarget::Dropper` missing) |
+| test | forwarded | **68 passed**, 0 failed (67 baseline + 1 dropper routing test; dispenser pin updated to the landed routing) |
+| clippy | forwarded (`lint` step) | exit 0, 0 warnings |
+| fmt | forwarded `--check` (diffs applied by hand, re-checked) | `FMT_OK` |
+| build x2 | forwarded, stale lock deleted first | **93,521 B**, SHA-256 `284999b0756f20eb92eeff4251802d98ac7bb8ab135b38c8285ae363169af7aa`, byte-identical (`CMP_IDENTICAL`), 96 entries, no packed Cargo.lock |
+| check + fits | forwarded, SDK base = `7ec3f5b` channel | `rftoolsbase 0.2.22 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `7ec3f5b made for`, exit 0 |
+| verify-package | — | **1/1**, 13 checks ok (68 tests, clippy, check, fits, skills PASS) |
+| launcher game | forwarded **succeeded** far-side (exit 0, `native-7ec3f5b-e6799c42d1df`, Nightly/SDK ensured) and **released launcher 0.2.110 local** built the identical tag | `native-7ec3f5b-e6799c42d1df`, rftoolsbase 0.2.22 only, exit 0, no override |
+| e2e default (offscreen) | forwarded **failed** EXIT:127 (far-side path) → scoped-local step=e2e only, released-launcher game | A-AD **PASS**, `EXIT:0` |
+| e2e SELFTEST_S12 | forwarded **failed fresh** (missing far-side GAME export on env form; far-side jq exit 3 at e2e.sh:699 after EXPORT_BUILD_EXIT:0) → scoped-local local runs flaked at aim races (AA/AC/Z reads hardened with bounded retries, assertions unchanged) → **hosted inverted leg** on `test/github-actions-rftoolsbase` (manual template route, run 49545387585) after fixing two non-portable `capture(...)` jq sites in the harness (try/match form) | **FAIL** at AD naming the observed captured entry, `EXIT:1` (hosted log mirrored as `e2e-selftest-s12-hosted.log`) |
+
+Placement notes (2026-12-15 rulings): mid-slice the campaign removed
+`build-slot.sh`/`remote-slot.sh` (exit-77 stubs) and rewound to
+GH-primary; this in-flight slice finished under its brief with the
+local default leg recorded before removal and the SELFTEST leg
+carried hosted (run 49545387585, ladder+e2e+inverted SELFTEST green,
+logs mirrored to `evidence/github-actions-probes/rftoolsbase/run-49545387585/`
+and the selftest transcript copied into this gate dir as
+`e2e-selftest-s12-hosted.log`, the hosted default transcript as
+`e2e-hosted.log`). Screens are part of the one e2e run: the dropper
+screenshot was taken inside the local default leg after its parsed
+assertions and read-opened — no screenshot-only rebuild or lease.
+Artefact cleanup (owner ruling): deleted after the legs were
+recorded — local export cache `~/.cache/horizon-e2e/7ec3f5b/rftoolsbase`
+(274M apparent) and local native build
+`~/.cache/horizon-e2e/root/data/horizon-launcher/versions/native-7ec3f5b-e6799c42d1df`
+(1007M), confirmed idle via the completed hosted run state; the
+far-side export/native of the same tag could not be deleted
+(ssh no-route; remote tooling removed) and is recorded pending.
+
+### In-game transcript (quoted from `e2e-final.log`, same run as A-AC)
+
+```
+== AD: sneak-click a filled dropper captures its merged contents ==
+  dropper contents before capture (parsed): [{"slot":300,"item":"minecraft:egg","count":4},{"slot":301,"item":"minecraft:ender_pearl","count":2}]
+  dropper sneak interact (west, try 1) reply: {"block":{"block":"minecraft:dropper",...},"ok":true,"screen":"container"}
+  filter entry after the dropper capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:4,id:\"minecraft:egg\"},{count:2,id:\"minecraft:ender_pearl\"}],mode:\"Whitelist\"}}","count\":1,\"item\":\"rftoolsbase:filter_module\",\"slot\":8}]
+  parsed capture title: 'Mode: Whitelist (2 entries)' slots: [{"slot":300,"item":"minecraft:egg","count":1},{"slot":301,"item":"minecraft:ender_pearl","count":1}]
+  parsed capture line: 'Filter captured Mode: Whitelist: minecraft:egg x4, minecraft:ender_pearl x2'
+  dropper contents after capture (parsed): [egg x4, ender_pearl x2 unchanged exact]
+  parsed read-back title: 'Mode: Whitelist (2 entries)' slots: [egg, ender_pearl]
+  dropper done: sneak capture wrote exactly the merged dropper contents (component, title, line exact), dropper unchanged exact, plain read-back exact
+PASS: …
+EXIT:0
+```
+
+Vision (offscreen leg, mandatory read, folded into the default run):
+`rftoolsbase-filter-dropper-screen.png` (copied into the evidence
+folder) was taken inside the local default e2e leg after the capture
+assertions passed and opened and read — the capture view titled
+`Mode: Whitelist (2 entries)` with an egg and an ender pearl in its
+first slots and the capture line in chat, matching the parsed
+assertions in the same run.
+
+SELFTEST_S12=1 (harness exact form, hosted inverted leg; earlier
+SELFTEST flips all fail before AD): `FAIL: SELFTEST: the sneak
+dropper click captured egg x4 + ender_pearl x2 into the held module,
+so the assertion is alive (observed …)` + `EXIT:1` (hosted run
+49545387585, mirrored log `e2e-selftest-s12-hosted.log`).
+
+### Coverage at this pin (0.2.22)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` capture from a dropper | **tested** — AD same run (offscreen, released-launcher game; hosted run 49545387585 repeats the full A-AD suite green): dropper filled egg x4 + ender_pearl x2 (contents parsed exact before, nine-slot saved read), sneak-click held with interact reply ok:true verified first captures exactly the merged contents (parsed component egg x4 + ender_pearl x2 Whitelist exact, title `Mode: Whitelist (2 entries)`, capture line exact), dropper contents unchanged exact after, plain use reopens the exact read view; screenshot read and matching; SELFTEST_S12 EXIT:1 (hosted) |
+| `filter_module` capture from other inventories (modded containers) | **not ported (gated rows)** — routing lands chest, barrel, shulker family, hopper, dispenser and dropper only |
+| `filter_module` GUI (toggles, entry add/remove/expand, tag branch), chest/barrel/shulker/hopper/dispenser captures, sneak-click-a-block entry | **tested** — R/V/W/X/T/S/U/Y/M/Z/AA/AB/AC/Q same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.22
+
+Adds Filter Module capture from a dropper at Horizon 7ec3f5b. A
+sneak right-click with the module held on a dropper now captures its
+contents exactly like a chest, proven in game (parsed component
+reads the filled egg and ender pearl entries merged with the
+Whitelist mode, capture line and read-back title exact, dropper
+contents unchanged). Other inventory blocks stay on the
+add-the-block route until their own gate lands them. The three
+standing blocked rows were re-measured at 7ec3f5b and stand.
+Version 0.2.22; 68 tests green.
+
+### Next slice
+
+**Hosted pipeline adoption for this port (GH-primary)** — move the
+remaining rftoolsbase slices onto `ports/tools/gh-slice.sh` on
+`test/github-actions-rftoolsbase` (author repo `AdLf0208/rftools_base`,
+branch and workflow already proven by run 49545387585 carrying the
+0.2.22 bytes): prepare from the current port tree, dispatch, watch,
+mirror logs into the gate evidence. The first hosted slice candidate
+is the next inventory row (modded-container capture gate: name a
+surfaced inventory block-entity family at the pin whose saved
+`Items` shape the landed read consumes, or record
+`blocked(symbol)` and stay audit-green) — assertion unchanged in
+shape: fill parsed exact, sneak capture exact, unchanged readback,
+plain reopen exact, SELFTEST_S13 inverted naming the observed entry,
+screenshot inside the one default leg read-opened. Re-measure
+`blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module capture from the furnace family (2026-12-15, 0.2.23, GH-primary)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/moddedcapture-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`
+(neighbour ids are the signal/shape handles and removal hook only),
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `FilterModuleItem.java:62-82` captures any inventory block
+entity (`InventoryTools.isInventory`), furnaces included; patchouli
+`tools/filtermodule` states the same inventory rule. Candidate
+families from the pin registries (prepared 26.3 blockstates measured:
+furnace, blast_furnace, smoker, brewing_stand, beacon, crafter,
+campfire, lectern, jukebox all present) with per-family verdicts:
+the furnace family shares one block-entity shape saving the vanilla
+`Items` list (3 slots) the landed read consumes — EXPRESSIBLE and
+landed (nothing-feeding/no-fuel snapshot stability measured by the
+leg); brewing stand and crafter share the shape in principle,
+deferred; campfire saves bare compounds without Slot keys, deferred;
+beacon (payment field), lectern (book field) and jukebox (record
+field) are `blocked(shape:…)` — no Items list exists to read.
+Routing table now: chest, barrel, shulker family, hopper, dispenser,
+dropper and the furnace family capture; air nothing; everything else
+adds itself, gated rows only. This slice ran GH-primary end to end
+(`ports/tools/gh-slice.sh` on `test/github-actions-rftoolsbase`,
+author repo `AdLf0208/rftools_base`): hosted red run 49551745656
+(ladder E0599 Furnace missing) and hosted green run 49553839549
+(ladder + e2e PASS + inverted SELFTEST_S13, workflow inverted env
+wired to `SELFTEST_S13=1` by the manual template route). Vision
+tradeoff stated: hosted artifacts are text logs only, so the
+furnace leg's proof is parsed text assertions quoted from the
+mirrored logs — no PNG claim is made for this slice.
+
+### Ladder (hosted, pin `7ec3f5b`)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/moddedcapture-gate/`
+(gate: `gate.log`; hosted mirror:
+`evidence/github-actions-probes/rftoolsbase/run-49553839549/`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | hosted ladder (run 49551745656) | **FAIL** (E0599 `FilterTarget::Furnace` missing in mirrored `unit.log`, copied as `test-red-hosted.log`) |
+| test | hosted ladder (run 49553839549) | **69 passed** (68 baseline + 1 furnace routing test), 0 failed |
+| clippy / fmt | hosted ladder | exit 0 / clean (same run) |
+| build x2 + check/fits/verify | hosted pipeline (run 49553839549 jobs green); delivered package rebuilt locally twice byte-identical after the slot-tooling removal | **93,714 B**, SHA-256 `eeb20a9228fb422a621fad8692ff9ad633e5e78d18beb3fda32418d1e350d438`, 96 entries, no packed Cargo.lock; local verify-package 1/1 over the mirrored hosted logs |
+| launcher game | hosted in-workflow native-build, released launcher 0.2.110 primary (template pin-built fallback retained, unused) | run 49553839549 e2e job green |
+| e2e default (offscreen) | hosted run 49553839549 | A-AE **PASS**, `EXIT:0` (mirrored `e2e-hosted.log`) |
+| e2e SELFTEST_S13 | hosted inverted leg, same run | **FAIL** at AE naming the observed captured entry, `EXIT:1` (mirrored `e2e-selftest-s13-hosted.log`) |
+
+### In-game transcript (mirrored hosted log, `e2e-hosted.log`)
+
+```
+furnace contents before capture (parsed): [{"slot":300,"item":"minecraft:cobblestone","count":8},{"slot":301,"item":"minecraft:dirt","count":3}]
+furnace sneak interact (west) reply: {"block":{"block":"minecraft:furnace",...},"ok":true,"screen":"container"}
+filter entry after the furnace capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:8,id:\"minecraft:cobblestone\"},{count:3,id:\"minecraft:dirt\"}],mode:\"Whitelist\"}}","count":1,"item\":\"rftoolsbase:filter_module\",\"slot\":8}]
+parsed capture title: 'Mode: Whitelist (2 entries)'
+Filter captured Mode: Whitelist: minecraft:cobblestone x8, minecraft:dirt x3
+furnace done: sneak capture wrote exactly the merged furnace contents (component, title, line exact), furnace unchanged exact (stable snapshot), plain read-back exact
+PASS: … a sneak-click on a filled furnace with nothing feeding it and no fuel captures exactly its merged contents (parsed component cobblestone x8 plus dirt x3 Whitelist exact, capture line and read-back title exact) with the furnace snapshot unchanged
+EXIT:0
+```
+
+SELFTEST_S13=1 (hosted inverted leg): `FAIL: SELFTEST: the sneak
+furnace click captured cobblestone x8 + dirt x3 into the held module,
+so the assertion is alive (observed …)` + `EXIT:1` (mirrored
+`e2e-selftest-s13-hosted.log`).
+
+### Coverage at this pin (0.2.23)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` capture from the furnace family | **tested** — AE same hosted run: furnace with nothing feeding and no fuel filled cobblestone x8 + dirt x3 (contents parsed exact before), sneak-click held with interact reply ok:true verified first captures exactly the merged contents (parsed component cobblestone x8 + dirt x3 Whitelist exact, title `Mode: Whitelist (2 entries)`, capture line exact), furnace contents unchanged exact after (stable snapshot), plain use reopens the exact read view; blast_furnace/smoker routing unit-pinned (same BE family/shape); SELFTEST_S13 EXIT:1 (hosted) |
+| `filter_module` capture from brewing stand / crafter | **not ported (deferred, shape present)** — gate names the same saved-Items shape; next rows in turn |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:…)` — payment/book/record single-field persistence, no Items list for the landed read to consume |
+| `filter_module` capture from campfire | **not ported (deferred)** — bare compounds without Slot keys; needs its own shape measurement |
+| `filter_module` GUI (toggles, entry add/remove/expand, tag branch), chest/barrel/shulker/hopper/dispenser/dropper captures, sneak-click-a-block entry | **tested** — R/V/W/X/T/S/U/Y/M/Z/AA/AB/AC/AD/Q same hosted run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.23
+
+Adds Filter Module capture from the furnace family at Horizon
+7ec3f5b. A sneak right-click with the module held on a furnace,
+blast furnace or smoker now captures its contents exactly like a
+chest, proven hosted in game on a nothing-feeding furnace (parsed
+component reads the filled cobblestone and dirt entries merged with
+the Whitelist mode, capture line and read-back title exact, furnace
+contents unchanged). Brewing stand and crafter keep their deferred
+rows; beacon, lectern and jukebox are shape-blocked (no Items list
+to read). The three standing blocked rows were re-measured at
+7ec3f5b and stand. Version 0.2.23; 69 tests green.
+
+### Next slice
+
+**Filter Module capture from a brewing stand (next inventory row)** —
+gate first: upstream any-inventory capture
+(`FilterModuleItem.java:62-82`), the brewing stand block-entity
+saved `Items` shape at this pin (five slots plus a fuel compound —
+measure which fields the landed read consumes and state the rest),
+and Capture-vs-AddBlock routing for `minecraft:brewing_stand` — or
+`blocked(symbol)` if no surface names it. It fits the same machines
+tier as the next action on the existing Filter Part. The in-game
+assertion: place and fill a brewing stand with a known mix parsed
+exact (slot contents quoted), sneak-click with the module held
+(interact reply ok:true verified first) and parse the held module —
+component reads exactly the merged stand contents Whitelist, title
+count exact, capture line exact, stand contents unchanged; plain
+click reopens the read view exact; phases
+M/Q/R/S/T/U/V/W/X/Y/Z/AA/AB/AC/AD/AE unchanged exact in the same
+hosted run; SELFTEST_S14 inverts the capture and fails naming the
+observed entry. Re-measure `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module capture from a crafter (2026-12-15, 0.2.25, GH-primary)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/crafter-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`
+(neighbour ids are the signal/shape handles and removal hook only),
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `FilterModuleItem.java:62-82` captures any inventory block
+entity (`InventoryTools.isInventory`); a crafter (nine slots)
+qualifies exactly like the landed rows. Measured saved shape: the
+crafter BE saves the vanilla `Items` list (slots 0-8, Slot-sorted) —
+the identical shape the landed read consumes, no Slot-less compounds
+and no single-field persistence. An idle crafter (no redstone
+trigger) does not consume its slots, so the snapshot is stable
+(before/after exact). Routing table now: chest, barrel, shulker
+family, hopper, dispenser, dropper, furnace family, brewing stand
+and crafter capture; air nothing; everything else adds itself,
+gated rows only. This slice ran GH-primary end to end
+(`ports/tools/gh-slice.sh` on `test/github-actions-rftoolsbase`,
+author repo `AdLf0208/rftools_base`; route decision quoted in the
+slice report): hosted red run 49572403353 (ladder E0599 Crafter
+missing) and hosted green run 49574646648 (ladder + e2e PASS +
+inverted SELFTEST_S15, workflow inverted env wired to
+`SELFTEST_S15=1` by the manual template route). Screenshots exported
+in the same run (`e2e-shots-49574646648`): all 18 frames read-opened
+against the parsed assertions; verdicts + sha256 recorded as text in
+`screenshots-verdict.txt`, PNGs deleted locally afterwards. The AG
+frame shows the planks + stick icons under
+`Mode: Whitelist (2 entries)`, matching the parsed component exact.
+
+### Ladder (hosted, pin `7ec3f5b`)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/crafter-gate/`
+(gate: `gate.log`; hosted mirror:
+`evidence/github-actions-probes/rftoolsbase/run-49574646648/`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | hosted ladder (run 49572403353) | **FAIL** (E0599 `FilterTarget::Crafter` missing in mirrored unit log, copied as `test-red-hosted.log`) |
+| test | hosted ladder (run 49574646648) | **71 passed** (70 baseline + 1 crafter routing test), 0 failed |
+| clippy / fmt | hosted ladder | exit 0 / clean (same run) |
+| build x2 + check/fits/verify | hosted pipeline (run 49574646648 jobs green); delivered package rebuilt locally twice byte-identical | **93,943 B**, SHA-256 `6dcb2c53a8cc446e250204c166d29adbd761b1b90195113879c670bfe6fab8d9`, 96 entries, no packed Cargo.lock; local verify-sdk-package 1/1 over the mirrored hosted logs |
+| launcher game | hosted in-workflow native-build, released launcher 0.2.110 primary (template pin-built fallback retained, unused) | run 49574646648 e2e job green |
+| e2e default (offscreen) | hosted run 49574646648 | A-AG **PASS**, `EXIT:0` (mirrored `e2e-hosted.log`) |
+| e2e SELFTEST_S15 | hosted inverted leg, same run | **FAIL** at AG naming the observed captured entry, `EXIT:1` (mirrored `e2e-selftest-s15-hosted.log`) |
+| screenshots | exported `e2e-shots-49574646648`, read-opened, hashes recorded, PNGs deleted | verdict text in `screenshots-verdict.txt`; AG frame matches parsed assertions exact |
+
+### In-game transcript (mirrored hosted log, `e2e-hosted.log`)
+
+```
+crafter contents before capture (parsed): [{"slot":300,"item":"minecraft:oak_planks","count":6},{"slot":301,"item":"minecraft:stick","count":4}]
+crafter sneak interact (west, try 1) reply: {"block":{"block":"minecraft:crafter",...},"ok":true,"screen":"container"}
+filter entry after the crafter capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:6,id:\"minecraft:oak_planks\"},{count:4,id:\"minecraft:stick\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+parsed capture title: 'Mode: Whitelist (2 entries)'
+Filter captured Mode: Whitelist: minecraft:oak_planks x6, minecraft:stick x4
+crafter contents after capture (parsed): [{"slot":300,"item":"minecraft:oak_planks","count":6},{"slot":301,"item":"minecraft:stick","count":4}]
+crafter done: sneak capture wrote exactly the merged crafter contents (component, title, line exact), crafter unchanged exact, plain read-back exact
+PASS: … a sneak-click on a filled crafter captures exactly its merged contents (parsed component oak_planks x6 plus stick x4 Whitelist exact, capture line and read-back title exact) with the crafter contents unchanged
+EXIT:0
+```
+
+SELFTEST_S15=1 (hosted inverted leg): `FAIL: SELFTEST: the sneak
+crafter click captured oak_planks x6 + stick x4 into the held module,
+so the assertion is alive (observed …)` + `EXIT:1` (mirrored
+`e2e-selftest-s15-hosted.log`).
+
+### Coverage at this pin (0.2.25)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` capture from a crafter | **tested** — AG same hosted run: crafter filled oak_planks x6 + stick x4 (contents parsed exact before), sneak-click held with interact reply ok:true quoted first captures exactly the merged contents (parsed component oak_planks x6 + stick x4 Whitelist exact, title `Mode: Whitelist (2 entries)`, capture line exact), crafter unchanged exact after, plain use reopens the exact read view; screenshot frame read-opened and matching; SELFTEST_S15 EXIT:1 (hosted) |
+| `filter_module` capture from campfire | **not ported (deferred)** — bare compounds without Slot keys per the moddedcapture gate; needs its own shape measurement (next candidate) |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:…)` — payment/book/record single-field persistence, no Items list for the landed read to consume (unchanged) |
+| `filter_module` GUI (toggles, entry add/remove/expand, tag branch), chest/barrel/shulker/hopper/dispenser/dropper/furnace/brewing-stand captures, sneak-click-a-block entry | **tested** — R/V/W/X/T/S/U/Y/M/Z/AA/AB/AC/AD/AE/AF/Q same hosted run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.25
+
+Adds Filter Module capture from a crafter at Horizon 7ec3f5b. A
+sneak right-click with the module held on a crafter now captures its
+contents exactly like a chest, proven hosted in game (parsed
+component reads the filled oak planks and sticks merged with the
+Whitelist mode, capture line and read-back title exact, crafter
+contents unchanged). Campfire keeps its deferred row; beacon,
+lectern and jukebox stay shape-blocked. The three standing blocked
+rows were re-measured at 7ec3f5b and stand. Version 0.2.25; 71 tests
+green.
+
+### Next slice
+
+**Filter Module capture from campfire (last deferred inventory row)** —
+gate first: upstream any-inventory capture
+(`FilterModuleItem.java:62-82`), and measure the campfire
+block-entity saved shape at this pin exactly (the moddedcapture gate
+recorded bare compounds without Slot keys — confirm or refute from
+the pin's persistence, and state which fields the landed read can
+and cannot consume), then Capture-vs-AddBlock routing for
+`minecraft:campfire` (and `soul_campfire` if the same shape) — or
+`blocked(shape:…)`/`blocked(symbol)` precise, audit-green, keeping
+0.2.25. If expressible it fits the same machines tier as the next
+action on the existing Filter Part. The in-game assertion: place and
+fill a campfire with a known mix parsed exact (slot contents
+quoted), sneak-click with the module held (interact reply ok:true
+verified first) and parse the held module — component reads exactly
+the merged campfire contents Whitelist, title count exact, capture
+line exact, campfire contents unchanged; plain click reopens the
+read view exact; phases M–AG unchanged exact in the same hosted run;
+SELFTEST_S16 inverts the capture and fails naming the observed
+entry; screenshots exported and read-opened in-leg. Re-measure
+`blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module capture from a brewing stand (2026-12-15, 0.2.24, GH-primary)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/brewingstand-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`
+(neighbour ids are the signal/shape handles and removal hook only),
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `FilterModuleItem.java:62-82` captures any inventory block
+entity (`InventoryTools.isInventory`); a brewing stand (five slots)
+qualifies exactly like the landed rows. Measured saved shape: the
+stand BE saves the vanilla `Items` list (slots 0-4: three bottle
+inputs, ingredient, fuel) plus separate scalar fields (BrewTime,
+Fuel); the landed read consumes only the `Items` list, so the scalar
+fuel/brew fields are not read (capture = items only, stated). The leg
+filled glass bottles + gunpowder with an empty fuel slot, so nothing
+brews or consumes and the snapshot is stable (before/after exact).
+Routing table now: chest, barrel, shulker family, hopper, dispenser,
+dropper, furnace family and brewing stand capture; air nothing;
+everything else adds itself, gated rows only. This slice ran
+GH-primary end to end (`ports/tools/gh-slice.sh` on
+`test/github-actions-rftoolsbase`, author repo
+`AdLf0208/rftools_base`): hosted red run 49563560860 (ladder E0599
+BrewingStand missing) and hosted green run 49567561068 (ladder + e2e
+PASS + inverted SELFTEST_S14, workflow inverted env wired to
+`SELFTEST_S14=1` by the manual template route). Screenshots exported
+in the same run (`e2e-shots-49567561068`: the harness now honours
+`$SHOT_DIR`, 15 prior sites folded to the template export): all 17
+frames read-opened against the parsed assertions; verdicts + sha256
+recorded as text in `screenshots-verdict.txt`, PNGs deleted locally
+afterwards. The AF frame shows the bottle + gunpowder icons under
+`Mode: Whitelist (2 entries)`, matching the parsed component exact.
+
+### Ladder (hosted, pin `7ec3f5b`)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/brewingstand-gate/`
+(gate: `gate.log`; hosted mirror:
+`evidence/github-actions-probes/rftoolsbase/run-49567561068/`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | hosted ladder (run 49563560860) | **FAIL** (E0599 `FilterTarget::BrewingStand` missing in mirrored unit log, copied as `test-red-hosted.log`) |
+| test | hosted ladder (run 49567561068) | **70 passed** (69 baseline + 1 brewing-stand routing test), 0 failed |
+| clippy / fmt | hosted ladder | exit 0 / clean (same run) |
+| build x2 + check/fits/verify | hosted pipeline (run 49567561068 jobs green); delivered package rebuilt locally twice byte-identical | **93,863 B**, SHA-256 `43a18a01f0cdd6484d37f819356f34e76d53139b484374099d2f491cbd8da9cc`, 96 entries, no packed Cargo.lock; local verify-sdk-package 1/1 over the mirrored hosted logs |
+| launcher game | hosted in-workflow native-build, released launcher 0.2.110 primary (template pin-built fallback retained, unused) | run 49567561068 e2e job green |
+| e2e default (offscreen) | hosted run 49567561068 | A-AF **PASS**, `EXIT:0` (mirrored `e2e-hosted.log`) |
+| e2e SELFTEST_S14 | hosted inverted leg, same run | **FAIL** at AF naming the observed captured entry, `EXIT:1` (mirrored `e2e-selftest-s14-hosted.log`) |
+| screenshots | exported `e2e-shots-49567561068`, read-opened, hashes recorded, PNGs deleted | verdict text in `screenshots-verdict.txt`; AF frame matches parsed assertions exact |
+
+### In-game transcript (mirrored hosted log, `e2e-hosted.log`)
+
+```
+stand contents before capture (parsed): [{"slot":300,"item":"minecraft:glass_bottle","count":3},{"slot":301,"item":"minecraft:gunpowder","count":2}]
+stand sneak interact (west, try 1) reply: {"block":{"block":"minecraft:brewing_stand",...},"ok":true,"screen":"container"}
+filter entry after the stand capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:3,id:\"minecraft:glass_bottle\"},{count:2,id:\"minecraft:gunpowder\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+parsed capture title: 'Mode: Whitelist (2 entries)'
+Filter captured Mode: Whitelist: minecraft:glass_bottle x3, minecraft:gunpowder x2
+stand contents after capture (parsed): [{"slot":300,"item":"minecraft:glass_bottle","count":3},{"slot":301,"item":"minecraft:gunpowder","count":2}]
+stand done: sneak capture wrote exactly the merged stand contents (component, title, line exact), stand unchanged exact, plain read-back exact
+PASS: … a sneak-click on a filled brewing stand captures exactly its merged contents (parsed component glass_bottle x3 plus gunpowder x2 Whitelist exact, capture line and read-back title exact) with the stand contents unchanged
+EXIT:0
+```
+
+SELFTEST_S14=1 (hosted inverted leg): `FAIL: SELFTEST: the sneak
+stand click captured glass_bottle x3 + gunpowder x2 into the held
+module, so the assertion is alive (observed …)` + `EXIT:1` (mirrored
+`e2e-selftest-s14-hosted.log`).
+
+### Coverage at this pin (0.2.24)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` capture from a brewing stand | **tested** — AF same hosted run: stand filled glass_bottle x3 + gunpowder x2 with empty fuel slot (contents parsed exact before), sneak-click held with interact reply ok:true quoted first captures exactly the merged contents (parsed component glass_bottle x3 + gunpowder x2 Whitelist exact, title `Mode: Whitelist (2 entries)`, capture line exact), stand unchanged exact after, plain use reopens the exact read view; screenshot frame read-opened and matching; SELFTEST_S14 EXIT:1 (hosted) |
+| `filter_module` capture from a crafter | **not ported (deferred, shape present)** — gate names the same saved-`Items` shape; next row in turn |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:…)` — payment/book/record single-field persistence, no Items list for the landed read to consume (unchanged from the moddedcapture gate) |
+| `filter_module` capture from campfire | **not ported (deferred)** — bare compounds without Slot keys; needs its own shape measurement (unchanged) |
+| `filter_module` GUI (toggles, entry add/remove/expand, tag branch), chest/barrel/shulker/hopper/dispenser/dropper/furnace captures, sneak-click-a-block entry | **tested** — R/V/W/X/T/S/U/Y/M/Z/AA/AB/AC/AD/AE/Q same hosted run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.24
+
+Adds Filter Module capture from a brewing stand at Horizon 7ec3f5b.
+A sneak right-click with the module held on a brewing stand now
+captures its contents exactly like a chest, proven hosted in game on
+a no-fuel stand (parsed component reads the filled glass bottles and
+gunpowder merged with the Whitelist mode, capture line and read-back
+title exact, stand contents unchanged; the stand's scalar brew/fuel
+fields are not item slots and are not read). The crafter keeps its
+deferred row; beacon, lectern and jukebox stay shape-blocked. The
+three standing blocked rows were re-measured at 7ec3f5b and stand.
+Harness screenshots now honour `$SHOT_DIR` so hosted runs export
+frames for the read-open protocol. Version 0.2.24; 70 tests green.
+
+### Next slice
+
+**Filter Module capture from a crafter (next inventory row)** —
+gate first: upstream any-inventory capture
+(`FilterModuleItem.java:62-82`), the crafter block-entity saved
+`Items` shape at this pin (nine slots, Slot-sorted list — measure
+exactly), and Capture-vs-AddBlock routing for `minecraft:crafter` —
+or `blocked(symbol)` if no surface names it. It fits the same
+machines tier as the next action on the existing Filter Part. The
+in-game assertion: place and fill a crafter with a known mix parsed
+exact (slot contents quoted), sneak-click with the module held
+(interact reply ok:true verified first) and parse the held module —
+component reads exactly the merged crafter contents Whitelist, title
+count exact, capture line exact, crafter contents unchanged; plain
+click reopens the read view exact; phases
+M/Q/R/S/T/U/V/W/X/Y/Z/AA/AB/AC/AD/AE/AF unchanged exact in the same
+hosted run; SELFTEST_S15 inverts the capture and fails naming the
+observed entry; screenshots exported and read-opened in-leg.
+Re-measure `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Filter Module capture from a campfire (2026-12-15, 0.2.26, GH-primary)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/campfire-gate/gate.log`,
+logged before any code): all three standing rows re-measured at
+`7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`
+(neighbour ids are the signal/shape handles and removal hook only),
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `FilterModuleItem.java:62-82` captures any inventory block
+entity (`InventoryTools.isInventory`); a campfire (four cooking
+slots) qualifies. The shape question was measured, not assumed: the
+moddedcapture gate's "bare compounds without Slot keys" note is
+**refuted at this pin** — `block_entity_nbt.rs:766-767` persists
+`minecraft:campfire` via `f.items(4, true)` (documented
+`ContainerHelper.loadAllItems`/`saveAllItems` at lines 181-187;
+entries require a `Slot` int and are re-emitted sorted by slot,
+lines 366-390), plus scalar `CookingTimes`/`CookingTotalTimes`
+IntArrays the landed read does not consume. `soul_campfire` has no
+arm in `block_entity_nbt.rs` or `block_entity_item.rs` at this pin:
+`blocked(shape:no-items-arm-at-pin)`, not landed, not routed
+(lookalikes stay `Block`). Routing table now: chest, barrel, shulker
+family, hopper, dispenser, dropper, furnace family, brewing stand,
+crafter and campfire capture; air nothing; everything else adds
+itself, gated rows only. This slice ran GH-primary end to end
+(`ports/tools/gh-slice.sh` on `test/github-actions-rftoolsbase`,
+author repo `AdLf0208/rftools_base`; route decision quoted in the
+slice report): hosted red run 49578859793 (ladder E0599 Campfire
+missing), two failed green attempts (49581285647 `ctl container`
+refused the campfire; 49584326004 `item replace` answered "not a
+container" and the `data get` grep matched a stale furnace capture
+line — fill moved to `data modify block … Items set value …`),
+then hosted green run 49589388608 (ladder + e2e PASS + inverted
+SELFTEST_S16, workflow inverted env wired to `SELFTEST_S16=1` by the
+manual template route). Screenshots exported in the same run
+(`e2e-shots-49589388608`): all 19 frames read-opened against the
+parsed assertions; verdicts + sha256 recorded as text in
+`screenshots-verdict.txt`, PNGs deleted locally afterwards. The AH
+frame shows the cobblestone + dirt icons under
+`Mode: Whitelist (2 entries)` with the persisted block data behind
+it, matching the parsed component exact.
+
+### Ladder (hosted, pin `7ec3f5b`)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/campfire-gate/`
+(gate: `gate.log`; hosted mirror:
+`evidence/github-actions-probes/rftoolsbase/run-49589388608/`).
+
+| Step | How | Result |
+|---|---|---|
+| test red | hosted ladder (run 49578859793) | **FAIL** (E0599 `FilterTarget::Campfire` missing in mirrored unit log, copied as `test-red-hosted.log`) |
+| test | hosted ladder (runs 49581285647/49584326004/49589388608) | **72 passed** (71 baseline + 1 campfire routing test), 0 failed |
+| clippy / fmt | hosted ladder | exit 0 / clean (same runs) |
+| build x2 + check/fits/verify | hosted pipeline (run 49589388608 jobs green); delivered package rebuilt locally twice byte-identical | **94,071 B**, SHA-256 `1df7d999d2199b8b8995ddcde01dafaf8ccf6ef7a05a3aa7fdeeccd5d9789f16`, 96 entries, no packed Cargo.lock; local verify-sdk-package 1/1 over the mirrored hosted logs |
+| launcher game | hosted in-workflow native-build, released launcher 0.2.110 primary (template pin-built fallback retained, unused) | run 49589388608 e2e job green |
+| e2e default (offscreen) | hosted run 49589388608 | A-AH **PASS**, `EXIT:0` (mirrored `e2e-hosted.log`) |
+| e2e SELFTEST_S16 | hosted inverted leg, same run | **FAIL** at AH naming the observed captured entry, `EXIT:1` (mirrored `e2e-selftest-s16-hosted.log`) |
+| screenshots | exported `e2e-shots-49589388608`, read-opened, hashes recorded, PNGs deleted | verdict text in `screenshots-verdict.txt`; AH frame matches parsed assertions exact |
+
+### In-game transcript (mirrored hosted log, `e2e-hosted.log`)
+
+```
+campfire persisted Items before capture (data get, parsed line): 182, 101, -13 has the following block data: {components: {}, x: 182, y: 101, Items: [{count: 8, Slot: 0b, id: "minecraft:cobblestone"}, {count: 3, Slot: 1b, id: "minecraft:dirt"}], z: -13, CookingTimes: [I; 0, 0, 0, 0], CookingTotalTimes: [I; 0, 0, 0, 0], id: "minecraft:campfire"}
+campfire sneak interact (west, try 1) reply: {"block":{"block":"minecraft:campfire",...,"state":"minecraft:campfire[facing=north,lit=false,...]"},"ok":true,"screen":"container"}
+filter entry after the campfire capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:8,id:\"minecraft:cobblestone\"},{count:3,id:\"minecraft:dirt\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":8}]
+parsed capture title: 'Mode: Whitelist (2 entries)'
+Filter captured Mode: Whitelist: minecraft:cobblestone x8, minecraft:dirt x3
+campfire persisted Items after capture (data get, parsed line): … Items: [{count: 8, Slot: 0b, id: "minecraft:cobblestone"}, {count: 3, Slot: 1b, id: "minecraft:dirt"}] … (byte-identical line)
+campfire done: sneak capture wrote exactly the merged campfire contents (component, title, line exact), campfire unchanged exact, plain read-back exact
+PASS: … a sneak-click on a filled unlit campfire captures exactly its merged contents (parsed component cobblestone x8 plus dirt x3 Whitelist exact, capture line and read-back title exact) with the campfire contents unchanged
+EXIT:0
+```
+
+SELFTEST_S16=1 (hosted inverted leg): `FAIL: SELFTEST: the sneak
+campfire click captured cobblestone x8 + dirt x3 into the held
+module, so the assertion is alive (observed …)` + `EXIT:1` (mirrored
+`e2e-selftest-s16-hosted.log`).
+
+### Coverage at this pin (0.2.26)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` capture from a campfire | **tested** — AH same hosted run: unlit campfire filled cobblestone x8 + dirt x3 (persisted `Items` quoted via `data get block` before, Slot keys exact), sneak-click held with interact reply ok:true quoted first captures exactly the merged contents (parsed component cobblestone x8 + dirt x3 Whitelist exact, title `Mode: Whitelist (2 entries)`, capture line exact), persisted Items byte-identical after, plain use reopens the exact read view; screenshot frame read-opened and matching; SELFTEST_S16 EXIT:1 (hosted) |
+| `filter_module` capture from a soul campfire | `blocked(shape:no-items-arm-at-pin)` — no persistence arm in `block_entity_nbt.rs`/`block_entity_item.rs` at this pin (gate census); not routed |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:…)` — payment/book/record single-field persistence, no Items list for the landed read to consume (unchanged) |
+| `filter_module` GUI (toggles, entry add/remove/expand, tag branch), chest/barrel/shulker/hopper/dispenser/dropper/furnace/brewing-stand/crafter captures, sneak-click-a-block entry | **tested** — R/V/W/X/T/S/U/Y/M/Z/AA/AB/AC/AD/AE/AF/AG/Q same hosted run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-measured at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-measured at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-measured at `7ec3f5b`, stands |
+
+### Changelog 0.2.26
+
+Adds Filter Module capture from a campfire at Horizon 7ec3f5b. A
+sneak right-click with the module held on a campfire now captures
+its contents exactly like a chest, proven hosted in game on an unlit
+campfire (persisted Items quoted before/after byte-identical, parsed
+component reads the filled cobblestone and dirt merged with the
+Whitelist mode, capture line and read-back title exact, campfire
+contents unchanged). The soul campfire stays shape-blocked (no
+items-persistence arm at the pin); beacon, lectern and jukebox stay
+shape-blocked. The three standing blocked rows were re-measured at
+7ec3f5b and stand. Version 0.2.26; 72 tests green.
+
+### Next slice
+
+**Filter Module capture from a soul campfire (re-measure the shape
+row)** — gate first: upstream any-inventory capture
+(`FilterModuleItem.java:62-82`), and measure the soul campfire
+block-entity persistence in game at this pin (place one, fill via
+`data modify block … Items set value …`, read back with
+`data get block` and quote the persisted fields — if the measured
+shape is the same Slot-keyed 4-slot Items list as the campfire, it
+is expressible by the same read; if not, `blocked(shape:…)` stands
+with the quoted NBT as proof). Routing verdict for
+`minecraft:soul_campfire` separately from `minecraft:campfire`. If
+expressible it fits the same machines tier as the next action on the
+existing Filter Part. The in-game assertion: place and fill an
+unlit soul campfire with a known mix parsed exact (persisted Items
+quoted), sneak-click with the module held (interact reply ok:true
+verified first) and parse the held module — component reads exactly
+the merged contents Whitelist, title count exact, capture line
+exact, persisted Items unchanged; plain click reopens the read view
+exact; phases M–AH unchanged exact in the same hosted run;
+SELFTEST_S17 inverts the capture and fails naming the observed
+entry; screenshots exported and read-opened in-leg. Re-measure
+`blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)` and
+`blocked(no-open-book-handle)` at the then-pin before other work;
+if the soul row also stands blocked, say so plainly and stop the
+capture-family queue rather than inventing work.
+
+## Filter Module capture from a soul campfire (2026-12-15, 0.2.27, GH-primary, measure-first)
+
+Gate first (evidence `ports/_shared/evidence/rftoolsbase/soulcampfire-gate/gate.log`,
+logged before any routing code): all three standing rows re-grepped
+at `7ec3f5b` and stand — `blocked(no-neighbour-energy-read)`,
+`blocked(no-open-book-handle)` (0 names),
+`blocked(no-smartwrench-selector-block)` (0 names).
+Upstream: `FilterModuleItem.java:62-82` captures any inventory block
+entity. Shape was **measured in game, not assumed** (probe run
+49593856454, backend=github): an unlit `minecraft:soul_campfire`
+filled via `data modify block … Items set value […]` read back
+`data get block` as
+`{… Items: [{count: 8, Slot: 0b, id: "minecraft:cobblestone"}, {count: 3, Slot: 1b, id: "minecraft:dirt"}], … CookingTimes: [I; 0, 0, 0, 0], …, id: "minecraft:campfire"}`
+— the soul campfire's block entity **is** `minecraft:campfire` with
+the same Slot-keyed 4-slot Items list as the campfire's
+`f.items(4, true)` arm (`block_entity_nbt.rs:766`), despite having
+no pin-code arm of its own (0 hits in `block_entity_nbt.rs` and
+`block_entity_item.rs`). Verdict: SAME SHAPE, EXPRESSIBLE, landed.
+Routing table now: chest, barrel, shulker family, hopper, dispenser,
+dropper, furnace family, brewing stand, crafter, campfire and soul
+campfire capture; air nothing; everything else adds itself, gated
+rows only. Hosted sequence (`ports/tools/gh-slice.sh` on
+`test/github-actions-rftoolsbase`, author repo
+`AdLf0208/rftools_base`; route decisions quoted in the slice
+report): probe 49593856454, red 49596072615 (E0599 SoulCampfire),
+failed greens 49598891003/49605362572/49618161216 (the AI leg held
+the smartwrench: earlier legs rearrange/clear the hotbar and the
+filter module was gone by AI time — the leg now resolves the module
+slot fresh and re-gives a module if absent, capture overwriting its
+component) and 49623446013 (infra: `apt-get` 403 on the Microsoft
+repo, exit 100, before any e2e), then green 49630260515 (dispatched
+by manual `gh workflow run` after `gh-slice.sh dispatch` returned
+the stale failed run id; same branch bytes): ladder + e2e PASS +
+inverted SELFTEST_S17. Screenshots exported in the same run
+(`e2e-shots-49630260515`): all 20 frames read-opened against the
+parsed assertions; verdicts + sha256 recorded as text in
+`screenshots-verdict.txt`, PNGs deleted locally afterwards. The AI
+frame shows the cobblestone + dirt icons under
+`Mode: Whitelist (2 entries)` with the persisted block data behind
+it, matching the parsed component exact.
+
+### Ladder (hosted, pin `7ec3f5b`)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/soulcampfire-gate/`
+(gate: `gate.log` incl. measured NBT; hosted mirror:
+`evidence/github-actions-probes/rftoolsbase/run-49630260515/`).
+
+| Step | How | Result |
+|---|---|---|
+| shape probe | hosted e2e probe leg (run 49593856454) | measured persisted block data quoted above (`id: "minecraft:campfire"`, Slot-keyed Items) — same shape as campfire |
+| test red | hosted ladder (run 49596072615) | **FAIL** (E0599 `FilterTarget::SoulCampfire` missing, copied as `test-red-hosted.log`) |
+| test | hosted ladder (run 49630260515) | **73 passed** (72 baseline + 1 soul routing test), 0 failed |
+| clippy / fmt | hosted ladder | exit 0 / clean (same run) |
+| build x2 + check/fits/verify | hosted pipeline (run 49630260515 jobs green); delivered package rebuilt locally twice byte-identical | **94,195 B**, SHA-256 `dd0c5121d5aafe6d624aeed8270cf99e48c7683f2d1441d60fdbef0ea5eb32da`, 96 entries, no packed Cargo.lock; local verify-sdk-package 1/1 over the mirrored hosted logs |
+| launcher game | hosted in-workflow native-build, released launcher 0.2.110 primary (template pin-built fallback retained, unused) | run 49630260515 e2e job green |
+| e2e default (offscreen) | hosted run 49630260515 | A-AI **PASS**, `EXIT:0` (mirrored `e2e-hosted.log`) |
+| e2e SELFTEST_S17 | hosted inverted leg, same run | **FAIL** at AI naming the observed captured entry, `EXIT:1` (mirrored `e2e-selftest-s17-hosted.log`) |
+| screenshots | exported `e2e-shots-49630260515`, read-opened, hashes recorded, PNGs deleted | verdict text in `screenshots-verdict.txt`; AI frame matches parsed assertions exact |
+
+### In-game transcript (mirrored hosted log, `e2e-hosted.log`)
+
+```
+soul campfire persisted Items before capture (data get, parsed line): 180, 101, -13 has the following block data: {components: {}, x: 180, y: 101, Items: [{count: 8, Slot: 0b, id: "minecraft:cobblestone"}, {count: 3, Slot: 1b, id: "minecraft:dirt"}], z: -13, CookingTimes: [I; 0, 0, 0, 0], CookingTotalTimes: [I; 0, 0, 0, 0], id: "minecraft:campfire"}
+soul diag: filter_module absent after earlier legs (parsed hotbar): [… smartwrench at slot 8 …]
+soul held entry before capture (parsed): [{"count":1,"item":"rftoolsbase:filter_module","slot":0}]
+soul campfire sneak interact (west, try 1) reply: {"block":{"block":"minecraft:soul_campfire",…,"ok":true,"screen":"container"}
+filter entry after the soul campfire capture (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:8,id:\"minecraft:cobblestone\"},{count:3,id:\"minecraft:dirt\"}],mode:\"Whitelist\"}}","count":1,"item":"rftoolsbase:filter_module","slot":0}]
+parsed capture title: 'Mode: Whitelist (2 entries)'
+Filter captured Mode: Whitelist: minecraft:cobblestone x8, minecraft:dirt x3
+soul campfire persisted Items after capture (data get, parsed line): … byte-identical …
+soul campfire done: sneak capture wrote exactly the merged contents (component, title, line exact), persisted Items unchanged exact, plain read-back exact
+PASS: … a sneak-click on a filled unlit soul campfire captures exactly its merged contents (persisted campfire-entity Items quoted before/after byte-identical, parsed component cobblestone x8 plus dirt x3 Whitelist exact, capture line and read-back title exact)
+EXIT:0
+```
+
+SELFTEST_S17=1 (hosted inverted leg): `FAIL: SELFTEST: the sneak
+soul campfire click captured cobblestone x8 + dirt x3 into the held
+module, so the assertion is alive (observed …)` + `EXIT:1` (mirrored
+`e2e-selftest-s17-hosted.log`).
+
+### Coverage at this pin (0.2.27)
+
+| Family | Coverage |
+|---|---|
+| `filter_module` capture from a soul campfire | **tested** — AI same hosted run: unlit soul campfire filled cobblestone x8 + dirt x3 (persisted campfire-entity Items quoted via `data get block` before, Slot keys exact), sneak-click held with interact reply ok:true quoted first captures exactly the merged contents (parsed component cobblestone x8 + dirt x3 Whitelist exact, title `Mode: Whitelist (2 entries)`, capture line exact), persisted Items byte-identical after, plain use reopens the exact read view; screenshot frame read-opened and matching; SELFTEST_S17 EXIT:1 (hosted) |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:…)` — payment/book/record single-field persistence, no Items list for the landed read to consume (unchanged; the only capture-family rows left unlanded) |
+| `filter_module` GUI (toggles, entry add/remove/expand, tag branch), chest/barrel/shulker/hopper/dispenser/dropper/furnace/brewing-stand/crafter/campfire captures, sneak-click-a-block entry | **tested** — R/V/W/X/T/S/U/Y/M/Z/AA/AB/AC/AD/AE/AF/AG/AH/Q same hosted run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-grepped at `7ec3f5b`, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — re-grepped at `7ec3f5b`, stands |
+| `manual` | `blocked(no-open-book-handle)` — re-grepped at `7ec3f5b`, stands |
+
+### Changelog 0.2.27
+
+Adds Filter Module capture from a soul campfire at Horizon 7ec3f5b.
+Measured in game first: the soul campfire persists as a
+`minecraft:campfire` block entity with the same Slot-keyed Items
+list, so a sneak right-click with the module held now captures its
+contents exactly like a campfire/chest, proven hosted (persisted
+Items quoted before/after byte-identical, parsed component exact,
+capture line and read-back title exact). The capture-family queue
+is now exhausted at this pin: beacon, lectern and jukebox stay
+shape-blocked and the three standing rows stand. Version 0.2.27;
+73 tests green.
+
+### Next slice
+
+**No capture-family row remains — standing-rows audit-close (do not
+invent work).** Gate first at the then-pin: re-grep the three
+standing rows (`blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)`,
+`blocked(no-open-book-handle)`) with surface name counts quoted,
+and re-census the beacon/lectern/jukebox saved shapes from pin
+persistence (payment/book/record single fields). If any row
+unblocks at a new pin, it becomes the slice (TDD red hosted →
+minimal subset → fail-capable e2e leg with SELFTEST_S18 naming the
+observed entry, M–AI legs unchanged exact in the same hosted run,
+screenshots exported/read-opened/PNGs deleted). If none unblocks,
+close audit-green keeping 0.2.27 (sha
+`dd0c5121d5aafe6d624aeed8270cf99e48c7683f2d1441d60fdbef0ea5eb32da`
+proof), state the capture queue stopped plainly in notes and
+report, and stop — the next real work is whatever the owner queues
+from the port's remaining gaps, not a new capture family.
+
+## Standing-rows audit-close (2026-12-16, 0.2.27, GH-primary)
+
+Scoped goal was the tail `## Next slice` verbatim (audit-close, do not
+invent work). Gate first (evidence
+`ports/_shared/evidence/rftoolsbase/auditclose-gate/gate.log`, logged
+before any judgement): `licence-gate.py` exit 0 (`MIT status=ported ->
+dispatchable`), `dispatch-gate.py` exit 0 (`OURS on main ... publish an
+Update, never an Add`); manifest re-measured at pin `7ec3f5b` /
+mixins `e59da909`, version 0.2.27; delivered package 94,195 B sha256
+`dd0c5121…b32da`; merge state `#2334 Update rftoolsbase 0.2.27
+state=MERGED mergedAt=2026-12-16T02:22:48Z`, no open PR, main entry ours
+with 0.2.27 newest. Already at the pin: **no recut, no version bump**.
+Resume check: standing hosted run 49630260515 at branch head
+`53607d74` concluded success and the branch carries the current bytes
+(tools differs only by gh-slice's hosted `CLONE`/`PORT` adaptation), so
+it was adopted and nothing was redone.
+
+### Per-part verdicts at this pin (surface census quoted in the gate log)
+
+| Row | Verdict |
+|---|---|
+| `blocked(no-neighbour-energy-read)` (`information_screen` readout) | **stands** — 264 neighbour/neighbor surface names, **0** containing energy; the 103 energy names are the owning-buffer handles (`EnergyHandler`, `block_energy`, `AttachedEnergy`, `ItemComponentEnergy`, `move_energy`), none reads a neighbour block entity's energy |
+| `blocked(no-open-book-handle)` (`manual`) | **stands** — 0 `open_book`/`openBook` names |
+| `blocked(no-smartwrench-selector-block)` (select-mode associate) | **stands** — 0 `ISmartWrenchSelector`/`selectBlock`/`smartwrench` names; no implementing block in this port |
+| beacon / lectern / jukebox captures `blocked(shape:…)` | **stands** — pin persistence (`block_entity_nbt.rs:685/:752/:611`) saves `Levels`+effects / `Book`+`Page` / `RecordItem`; no `Items` list for the landed read (control campfire `:766` `f.items(4, true)`) |
+
+No row unblocked, so the slice is an **audit-close**: the capture-family
+queue is exhausted at this pin and the version stays **0.2.27** with the
+package unchanged (94,195 B,
+`dd0c5121d5aafe6d624aeed8270cf99e48c7683f2d1441d60fdbef0ea5eb32da`).
+
+### Hosted proof (unchanged bytes, standing run cited per leg)
+
+Route quoted (`gh-slice.sh route rftoolsbase --kind full --dry-run`):
+`ROUTE_BACKEND=github`, `ROUTE_RATIONALE=circle token invalid/suspended
+-> GH (probe /me failed; owner action to restore Circle account/token)`,
+`GH_CORE_PCT=86`. Standing hosted run **49630260515** (head `53607d74`,
+success; mirror `evidence/github-actions-probes/rftoolsbase/run-49630260515/`):
+ladder green in the same run, e2e default `PASS ... EXIT:0`, inverted
+SELFTEST_S17 `FAIL: SELFTEST: the sneak soul campfire click captured
+cobblestone x8 + dirt x3 into the held module, so the assertion is
+alive (observed ...)` + `EXIT:1`. No new run was dispatched: bytes
+unchanged, nothing to re-prove. No screenshots this slice (no visual
+claim); the earlier runs' frames were already read-opened and deleted
+per protocol.
+
+### Strict gates on the unchanged bytes
+
+- `check-slice.py --strict rftoolsbase` -> exit 0 (`pin, ladder, both
+  verdicts, notes`).
+- `check-e2e-logs.py rftoolsbase --strict` -> exit 0
+  (`logs=128 ok=128 missing-exit=0 bad-exit=0`).
+
+Pin **`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`**, mixins
+**`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`**.
+
+Skills: superpowers/using-superpowers,writing-plans,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+### Next slice
+
+**Standing-row re-gate at the next pin (audit-close repeat) - no new
+capture family.** The exact gap lines this port still carries:
+`blocked(no-neighbour-energy-read)` (`information_screen` dynamic
+readout), `blocked(no-smartwrench-selector-block)` (select-mode
+associate / select-master), `blocked(no-open-book-handle)` (`manual`),
+`blocked(shape:…)` for beacon/lectern/jukebox, and `tablet`/`tablet_filled`
+(no `ITabletSupport` consumer). It fits the same `machines` tier: each is
+a small action on an existing Part once its surface lands. The in-game
+assertion that would prove the first row if a pin unblocks it: place
+`rftoolsbase:information_screen` at [203, 101, 0] beside the Machine
+Infuser holding exactly 600 FE at [202, 101, 0], call the port's nonce
+readout and assert the parsed panel line reports `600` FE, with the same
+screen beside an empty machine reporting `0` as the control. Re-measure
+all rows at the then-pin before other work.
+
+## Machine container admission: per-slot insert rules + one-machine target (2026-12-17, 0.2.28, GH-primary)
+
+### Gate (first, logged in `ports/_shared/evidence/rftoolsbase/admission-gate/gate.log`)
+
+The notes-tail `## Next slice` was the standing-row audit-close **"at the next
+pin"**; the campaign pin has not moved (7ec3f5b; upstream tip 4e51d283 is 1221
+commits ahead but no repin ruling exists), and that audit ran on 2026-12-16, so
+it was not redone. The next workable rows are the port's own gap list, carried
+verbatim from `## Deviations and gaps (slice 1)`:
+
+> 7. **No per-slot insert rules.** Upstream refuses a non-shard in slot 0 and a
+>    non-infusable item in slot 1 at `insertItem`; here both slots accept any
+>    item and the **tick** refuses what it cannot use ... The
+>    menu-slot-rules hook cannot reach a bundle.
+> 8. **A stack of more than one in slot 1 is treated as one machine item**
+>    (upstream limits slot 1 to one).
+
+Both were written against the retired bundle format; at `7ec3f5b` the pin ships
+`hook:can_place_item` (14 surface hits) and `hook:menu_slot_rules` (27 hits,
+`handle:Registrar::menu_part` 4), so the rows are gate-passable now.
+
+- `licence-gate.py rftoolsbase` → exit 0: `rftoolsbase: MIT  status=ported -> dispatchable`.
+- `dispatch-gate.py rftoolsbase` → exit 0: `licence -> MIT: ok` + `registry -> OURS on main (status=ported): publish an Update, never an Add`.
+- Manifest re-measured: 0.2.27, `[native] horizon 7ec3f5b…`, mixins `e59da909…` → already at the pin, **no recut**; version bumped 0.2.28 only for the landed product.
+- Delivered package was 94,195 B, `dd0c5121…` (0.2.27).
+- Merge state: `#2334 Update rftoolsbase 0.2.27 state=MERGED mergedAt=2026-12-16T02:22:48Z`; no open PR; main entry head 0.2.27 (sha `dd0c5121…`) → **0.2.28 unused**.
+- Standing rows re-grepped at `7ec3f5b`: `blocked(no-neighbour-energy-read)` (70 neighbour/neighbor names, 0 containing energy), `blocked(no-open-book-handle)` (0 names), `blocked(no-smartwrench-selector-block)` (0 names) — all stand.
+- Concurrent evidence noted, not adopted: runs `49906960757`/`49911459467` for this branch exist from another session that was working the same admission family and is no longer live (no process, no lease); its failed run's log was read only to confirm the family overlap, and none of its work is claimed here.
+
+### What landed (0.2.28)
+
+- `MachinePart::can_place_item` (BlockEntityPart): slot 0 admits a shard, slot 1
+  an infusable machine, any other slot keeps the engine's answer. It covers every
+  shared insertion path the pin documents (hoppers, droppers, `/loot insert`, the
+  item capability).
+- `MachineMenuPart` (MenuPart registered with `r.menu_part(MENU, …)`):
+  `menu_slot_rules` for `rftoolsbase:machine_infuser_menu` reads the real
+  `rftoolsbase:shards` tag for slot 0, the infusable test for slot 1, and clamps
+  slot 1's `max_stack` to 1 (upstream `SLOT_OUTPUT` limit); player-inventory
+  slots are untouched.
+- Runtime: `SlotContent` (Shard/Infusable/Other), `slot_admission(slot, content)`
+  and `slot_stack_limit(slot)` with 4 tests (73 → **77**). TDD red first: the new
+  tests failed to compile in hosted run 49889708619 (`E0425`/`E0433`, unit
+  `EXIT:101`) before the rules existed.
+
+Two deviations recorded, not faked:
+
+- `can_place_item` carries **no Host**, so it cannot resolve an id or read a tag:
+  it compares the shard/machine `ItemKey`s remembered at registration (the
+  charginggadgets precedent). A datapack-added `rftoolsbase:shards` entry is
+  therefore not admitted on the hopper path; the menu rule reads the real tag.
+- Slot 1's cap on the automation path comes from the item limit (the machine
+  stack is 64) unless the menu is the writer; the menu's `max_stack` is the
+  upstream rule.
+
+### Harness facts measured this slice (phase AJ)
+
+- The machine menu **does open** at this pin (right-click with an empty hand,
+  `MIGRATION gap 2` closed): the screen shows the two machine slots as menu
+  slots **300/301** beside the player inventory, and `ctl screen` flattens slots
+  to `{slot,item,count}` while `ctl menu` nests them under `stack`.
+- Run `49936351951` red (kept): my first AJ mapped slot 0 as the first shard in
+  the slot array, which is the **player's** stack (player slots sort first), so
+  the shard shift-click moved the machine's shard out and the final read was 0.
+  Fixed by identifying the container slots in the 300+ range and the player
+  slots below it; the assertion values are unchanged.
+- A shift-clicked 3-machine player stack puts exactly 1 into slot 301 and leaves
+  2 in the player slot; dirt is refused by both slots; a shard tops slot 0 up to
+  2; the final `/rftoolsbase info` reads shards=2, target=1.
+
+### Ladder (hosted, pin `7ec3f5b`; `gh-slice.sh` on `test/github-actions-rftoolsbase`)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/admission-gate/` (gate:
+`gate.log`; mirrored logs: `e2e-hosted.log`, `e2e-selftest-s18-hosted.log`;
+run mirrors under `evidence/github-actions-probes/rftoolsbase/run-<id>/`).
+
+| Step | Run | Result |
+|---|---|---|
+| test red | 49889708619 | unit **EXIT:101** (E0425/E0433: `SlotContent`, `slot_admission`, `slot_stack_limit` missing); e2e job cancelled with the workflow |
+| test green | 49936351951 | **77 passed**, 0 failed; fmt EXIT:0; clippy EXIT:0 |
+| e2e (harness bug) | 49936351951 | **FAIL** at AJ: `the machine holds 0 shards after the menu legs, expected 2` (slot mapping, fixed above) |
+| test final | 49944149272 | **77 passed**, 0 failed |
+| fmt / clippy | 49944149272 | EXIT:0 / 0 warnings, EXIT:0 |
+| e2e default | 49944149272 | A-AJ **PASS**, `EXIT:0` |
+| e2e SELFTEST_S18 | 49944149272 | **FAIL** at AJ: `SELFTEST: the dirt shift-click into the machine menu was refused, so the assertion is alive (observed dirt still in slot 3, machine slot 0 unchanged)` + `EXIT:1` |
+| package x2 | local `cargo horizon-mod build` x2 (Cargo.lock removed) | **96,930 B**, SHA-256 `d7d11ab2e5243e7fda9ab0e23d0e8b0b45dd33c553fa6a78f2c52bd44d43612c`, 96 entries, byte-identical |
+| check / fits | local | `rftoolsbase 0.2.28 (native-mod, format native-1/7ec3f5b…/e59da90…, for 26.3)`, `CHECK_EXIT:0`; `7ec3f5b  made for`, `FITS_EXIT:0` |
+| verify-package | local | **1/1**, 13 checks ok |
+
+Route (`gh-slice.sh dispatch`): `ROUTE_BACKEND=github`,
+`ROUTE_KIND=full`, `ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub
+Actions, 2 Cloudflare Builds, 3 CircleCI; GH core 88%)`,
+`gh-slice: ROUTE_DECISION backend=github kind=full`; no other backend tried.
+
+### In-game transcript (mirrored `e2e-hosted.log`, phase AJ)
+
+```
+== AJ: machine admission (slot 0 shards only, slot 1 one machine; hopper path + menu) ==
+  Machine Infuser at [202, 101, 4]: 0/60000 FE, infusing 0/5, block infused 0/256, shard empty, target empty, t=4324 nonce=18
+  hopper data after the refused dirt (data get, parsed): 202, 102, 4 has the following block data: {... Items: [{count: 1, Slot: 0b, id: "minecraft:dirt"}], ... id: "minecraft:hopper"}
+  Machine Infuser at [202, 101, 4]: 0/60000 FE, infusing 0/5, block infused 0/256, shard rftoolsbase:dimensionalshard x1, target empty, t=4384 nonce=19
+  hopper data after the shard (data get, parsed): 202, 102, 4 has the following block data: {... Items: [{count: 1, Slot: 0b, id: "minecraft:dirt"}], ...}
+  chest data after the same hopper (data get, parsed): 204, 101, -8 has the following block data: {... Items: [{count: 1, Slot: 0b, id: "minecraft:dirt"}], ... id: "minecraft:chest"}
+  machine menu: [{"slot":3,"item":"minecraft:dirt","count":1},{"slot":4,"item":"rftoolsbase:dimensionalshard","count":1},{"slot":5,"item":"rftoolsbase:machine_infuser","count":3},{"slot":300,"item":"rftoolsbase:dimensionalshard","count":1}]
+  menu after the dirt shift-click: [ ... unchanged ... ]
+  menu after the machine shift-click: [{"slot":3,...dirt...},{"slot":4,...shard...},{"slot":5,"item":"rftoolsbase:machine_infuser","count":2},{"slot":300,"item":"rftoolsbase:dimensionalshard","count":1},{"slot":301,"item":"rftoolsbase:machine_infuser","count":1}]
+  menu after the shard shift-click: [{"slot":3,...dirt...},{"slot":5,...machine x2...},{"slot":300,"item":"rftoolsbase:dimensionalshard","count":2},{"slot":301,"item":"rftoolsbase:machine_infuser","count":1}]
+  Machine Infuser at [202, 101, 4]: 0/60000 FE, infusing 0/5, block infused 0/256, shard rftoolsbase:dimensionalshard x2, target rftoolsbase:machine_infuser x1 infused 0, t=4511 nonce=20
+PASS (AJ): the machine admits a shard and refuses dirt on the hopper path (with a vanilla chest hopper control) and in its own menu, and slot 1 holds exactly one machine
+EXIT:0
+```
+
+Visual: screenshots read-open 7 frame(s), sha256
+3b171602099cf9777ab518b0c682dad468d418e1bd6ca09fecd4e8c3742882f9,
+cb7705209b214c14350ac9743b0b4de5c63f0d0ca35a99742a579a8bcbb3911d,
+6e7e0dd54607e0c558963c2cfd31b2b8352696b4256b827f26c8e46f8d9885cf,
+7296ae505bd38d60a991fe3b0abca5f5ec80bac9d2cfe9471870fa43cbba494f,
+10d261b3cd924159af23bbd131ec209550046eddc962c49cca9575487ca3c883,
+411d4e92e42082451b6ab4a64d56bde6133db667deeab5f435011dbbb3ecfd75,
+49153461ed3f76d8c69b2b7091c604ef7884f3dbe16b93eeb50c4a1533f04d1c,
+verdict recorded, PNGs deleted (the remaining 14 frames are recorded by hash in
+`shots-49944149272/shots-manifest.txt` and `shots-verdict.txt`; no visual claim
+is made for them)
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+### Coverage at this pin (0.2.28)
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` hopper/item-capability admission | **tested** — AJ: dirt refused (hopper keeps it) while a shard moves in; vanilla chest hopper control moves the same dirt |
+| `machine_infuser` menu slot rules + target stack limit | **tested** — AJ: the menu opens; dirt shift-click refused exact; a 3-machine stack caps at 1 in slot 301 with 2 left; a shard tops slot 0 to 2; SELFTEST_S18 EXIT:1 |
+| `machine_infuser` block + BE + menu/tooltip | **tested** — A-G same run, unchanged exact |
+| `filter_module` capture family and GUI, `crafting_card`, `smartwrench`, carried recipes | **tested** — M-AI same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` — re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` — stands |
+| `manual` | `blocked(no-open-book-handle)` — stands |
+
+### Changelog 0.2.28
+
+Machine container admission at Horizon 7ec3f5b: the infuser's shared insertion
+paths (hopper, dropper, `/loot insert`, item capability) now admit only a shard
+into slot 0 and only an infusable machine into slot 1, and its menu applies the
+same rules with a one-machine limit on slot 1. Proven in game: a hopper's dirt
+is refused while a shard moves in (a vanilla chest hopper control moves the same
+dirt), and in the menu a dirt shift-click is refused, a 3-machine stack caps at
+one, and a shard tops the shard slot to two, with an inverted SELFTEST_S18 leg.
+Version 0.2.28; 77 tests green.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Next slice
+
+**The machine config file** — gap 9 of the slice-1 list: *"No config file. The
+four numbers are constants (the upstream defaults 256 / 600 / 60,000 / 600);
+`config/` is not created."* It fits the same machines tier: the pin's
+`ConfigFiles` service (read/write under the mod's config dir) turns the four
+constants into a loaded config with the upstream defaults, provable in game by
+launching with `maxInfuse = 64` written into the scratch config and asserting a
+shard at block level 64 is refused while the same 600 FE infuses at the default
+256 (the differential), with a malformed config falling back to the defaults and
+phases A-AJ unchanged exact in the same hosted run. Re-measure
+`blocked(no-neighbour-energy-read)`, `blocked(no-smartwrench-selector-block)`
+and `blocked(no-open-book-handle)` at the then-pin before other work.
+
+## Machine config file (2026-12-17, 0.2.29, GH-primary)
+
+### Gate (first, logged in `ports/_shared/evidence/rftoolsbase/config-gate/gate.log`)
+
+The notes-tail `## Next slice` was this row ("the machine config file - gap 9");
+the pin has not moved (7ec3f5b), so the standing-rows audit of 2026-12-16 was
+not redone, and the three standing blocked rows were re-grepped at the pin:
+`blocked(no-neighbour-energy-read)` (9 neighbour/neighbor surface names, 0
+containing energy), `blocked(no-open-book-handle)` (0), and
+`blocked(no-smartwrench-selector-block)` (0) - all stand.
+
+- `licence-gate.py rftoolsbase` -> exit 0: `rftoolsbase: MIT  status=ported -> dispatchable`.
+- `dispatch-gate.py rftoolsbase` -> exit 0: `licence -> MIT: ok` + `registry -> OURS on main (status=ported): publish an Update, never an Add`.
+- Manifest re-measured: version 0.2.28, `[native] horizon 7ec3f5b...`, mixins `e59da909...` -> already at the pin, **no recut**; the version moves to 0.2.29 only for this slice's product.
+- Delivered package was 96,930 B, `d7d11ab2...` (0.2.28).
+- Merge state (checked before any PR action): `#2707 Update rftoolsbase 0.2.28 state=OPEN mergedAt=null`; main's entry head is 0.2.27 -> **0.2.28 is in the open PR, 0.2.29 is unused**.
+- Resume check: the standing hosted run 49630260515 is green on the 0.2.27 bytes; this slice changes the bytes, so nothing was adopted.
+- Pin-surface census (`ports/_shared/sdk/7ec3f5b/surface.json`): `hook:register_configs`, `hook:config_loading`, `hook:config_reloading`, `hook:config_unloading`, `trait:ConfigFiles`, `type:ConfigFile`/`ConfigKind`/`ConfigPath`, `handle:ConfigPath::{new,root,as_str,is_valid_name,owned_by}` - all present, so the config family is gate-passable.
+
+### What landed (0.2.29)
+
+- Runtime `InfuserConfig` (the four upstream numbers: `max_infuse`,
+  `rf_per_tick`, `max_rf`, `receive_per_tick`), `DEFAULT_CONFIG_TEXT` (the
+  `[infuser]` section with upstream's key names and defaults) and
+  `parse_config`. The four constants are now the config's defaults;
+  `shard_cost`, `Machine::tick`, `Machine::data_slots` and
+  `MachineSnapshot::new` take the loaded config.
+- Glue `Hooks::register_configs` (a `Server` config, `rftoolsbase-server.toml`),
+  `config_loading`, `config_reloading` and `config_unloading` keep one shared
+  `InfuserConfig`. The tick, the command clamps and readouts, the tooltip and
+  the menu data slots read it; `/rftoolsbase config` prints the loaded numbers
+  (a sixth harness command, level 0).
+- 5 new tests (77 -> 82): the default text round-trips, each key loads and the
+  others stay, a malformed text falls back whole-file, an out-of-range value
+  keeps that key's default, and a lowered cap changes the curve and the
+  ceiling (the level-64 differential in pure code).
+- Deviations recorded, not faked: the energy capability (capacity and insert
+  rate) is declared at registration, which precedes config loading, so its two
+  numbers stay the upstream defaults while the configured values drive the
+  port's own accounting and readouts; the menu's `infused N/max` text uses the
+  client's own config (a multiplayer client with another file would show a
+  different denominator - single player shares the process config); and
+  `config_reloading` is wired but was **not observed** to fire on an external
+  file edit (see the harness facts).
+
+### Harness facts measured this slice (phase AK)
+
+- **The game folder is the process working directory**, not `HORIZON_HOME`:
+  the e2e's `launch()` does `cd "$SCRATCH"`, so the config file is
+  `$SCRATCH/config/rftoolsbase-server.toml` (the first hosted run failed on
+  `$HORIZON_HOME/config/...`, run 49951961582).
+- **An external edit does not reload**: after rewriting the file with
+  `maxInfuse = 64`, `/rftoolsbase config` still read 256 through 30 polls of
+  a second (run 49961298372). The pin's reload path has only an ignored
+  "daily" engine test, so this is recorded as measured, not diagnosed. The
+  slice therefore proves each value at launch by relaunching the game (a
+  fresh world name each time, so no world lock is reused).
+- The hosted workflow accepts an inverted SELFTEST leg only when the log
+  carries the marker `(selftest, must fail)` (generic) or
+  `(selftest: must fail)` (family): its first AK attempt failed at the
+  assertion but was retried as a flake (run 49964348475, 3 attempts), so the
+  S19 message now carries the marker.
+
+### Ladder (hosted, pin `7ec3f5b`; `gh-slice.sh` on `test/github-actions-rftoolsbase`)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/config-gate/` (gate, red log);
+the hosted mirrors are under
+`ports/_shared/evidence/github-actions-probes/rftoolsbase/run-<id>/`.
+
+| Step | Run | Result |
+|---|---|---|
+| first hosted attempt | 49951961582 | ladder green; e2e **FAIL** at AK (`the mod did not write its config file at …/game/config/…` - wrong folder) |
+| second | 49961298372 | e2e **FAIL** at AK (the external edit never reloaded; 30 polls) |
+| third | 49964348475 | ladder green; default e2e **PASS A-AK**, `EXIT:0`; the SELFTEST leg was retried 3 times (a barrel flake, then the AK inversion without the marker) and rejected |
+| final | 49970867266 | ladder green (fmt/test/clippy); default e2e **PASS A-AK** `EXIT:0`; inverted `SELFTEST_S19` **FAIL** at AK with the marker, `EXIT:1` |
+| package x2 | local `cargo horizon-mod build` x2 (Cargo.lock removed) | **100,858 B**, SHA-256 `caf54514788f8e50d690bbcd2e0f9f2129c41a792f6c36e093ebff5b6407306b`, 96 entries, byte-identical |
+| check / fits | local | `rftoolsbase 0.2.29 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `CHECK_EXIT:0`; `7ec3f5b  made for`, `FITS_EXIT:0` |
+| verify-package | local | **1/1**, 13 checks ok |
+
+Route (`gh-slice.sh dispatch`): `ROUTE_BACKEND=github`, `ROUTE_KIND=full`,
+`ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare
+Builds, 3 CircleCI; GH core 83%)`,
+`gh-slice: ROUTE_DECISION backend=github kind=full`; no other backend was
+tried.
+
+### In-game transcript (mirrored `e2e-human.log`, phase AK)
+
+```
+== AK: machine config (defaults written and read; maxInfuse 64 and a malformed file at launch) ==
+  config file on disk: # RFToolsBase machine settings (upstream's infuser server config).|[infuser]|# The highest infused level a machine can take.|maxInfuse = 256|# The FE one infusion costs at infused level 0.|usePerTick = 600|# The Machine Infuser's FE buffer.|infuserMaxRF = 60000|# The most FE one insert moves into the buffer.|infuserRFPerTick = 600|
+  config readout: Machine Infuser config: maxInfuse=256 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600
+  Machine Infuser at [202, 101, 14]: 75/60000 FE, infusing 0/5, block infused 64/256, shard empty, target rftoolsbase:machine_infuser x1 infused 1, t=4602 nonce=21
+  parsed: energy=75 shards=0 item=1 block=64 t=4602
+  default cap 256: a shard at block level 64 infuses (600 - 525 = 75 FE)
+  config readout after the relaunch with maxInfuse = 64: Machine Infuser config: maxInfuse=64 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600
+  Machine Infuser at [202, 101, 14]: 600/60000 FE, infusing 0/5, block infused 64/64, shard rftoolsbase:dimensionalshard x1, target rftoolsbase:machine_infuser x1 infused 64, t=480 nonce=22
+  parsed: energy=600 shards=1 item=64 block=64 t=480
+  capped at 64: still 600 FE and 1 shard, item 64
+  config readout after the relaunch with a malformed file: Machine Infuser config: maxInfuse=256 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600
+  Machine Infuser at [202, 101, 14]: 75/60000 FE, infusing 0/5, block infused 64/256, shard empty, target rftoolsbase:machine_infuser x1 infused 1, t=485 nonce=23
+  parsed: energy=75 shards=0 item=1 block=64 t=485
+  malformed fallback: the level-64 shard infuses (600 - 525 = 75 FE), item 1
+PASS (AK): the config file is written with upstream's four defaults and read back exact; a maxInfuse of 64 at launch is live (a level-64 shard refused) where the default 256 infuses it; a malformed file falls back to the defaults
+```
+
+Visual: screenshots read-open 7 frame(s), sha256 8f169a2aff171d29da121e59b1bb09b6a005b54e9b5fff1a3fecb47f6020825e, fa9bb3e7b33f615f76e1835a27a988eeb51ea9c2d32a8106a17c4516e3033d89, 347e69967579f5b8ea63226ba0b688ec06fe78199af621861a0c6d9678694c81, a0813944249375567c6db3a562ab369769553e503bfba14b752282cace916210, 2ae0fd52cc614997c7e6630d85617d85f5ac1b32a397901144bc9ba439aed88f, 988c051414b20f535c77c4f4756a09fc0d7588d086fca1a598ef3c4b3c093831, 6fff14f079ee6f8a4c7b0de1b5e9cb50086cb1441cc7a99b9bf158a44f1e1fd7, verdict recorded (machine menu, filter capture/toggle/remove/add/tag views and card GUI matching their parsed assertions), PNGs deleted (the other 14 frames are recorded by hash in `shots-49970867266/shots-verdict.txt`, no visual claim; phase AK takes no screenshot)
+
+SELFTEST (final run, `SELFTEST_S19` via the generic `SELFTEST=1`):
+`FAIL: SELFTEST: the shard at block level 64 was refused under maxInfuse 64,
+so the assertion is alive (observed shard=1 energy=600 target=64) (selftest,
+must fail)` + `EXIT:1`. (SELFTEST moved from AJ/S18 to AK/S19 this slice;
+every earlier phase keeps its own controls in the same run.)
+
+### Coverage at this pin (0.2.29)
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` config file (`[infuser]` maxInfuse/usePerTick/infuserMaxRF/infuserRFPerTick) | **tested** - AK: the default file is written by the game and read back exact by `/rftoolsbase config`; at block level 64 a shard infuses for 525 FE at the default 256; relaunched with maxInfuse = 64 the same shard is refused (600 FE, 1 shard, item 64 stay) and the info readout divides by 64; relaunched on a malformed file the defaults are back and the shard infuses again (525); SELFTEST_S19 EXIT:1 |
+| `machine_infuser` config **reload** of an edited file | **not proven** - measured: an external edit fired no `config_reloading` within 30 s (run 49961298372); the handler is wired, the pin's reload path is only covered by an ignored engine test |
+| `machine_infuser` config values in the declared energy capability | **partial** - capacity/insert rate are registration-time (the config loads after registration), recorded as a deviation; they drive the port's accounting and readouts |
+| `machine_infuser` block + BE + menu/tooltip, admission | **tested** - A-AJ same run, unchanged exact |
+| `filter_module` family and GUI, `crafting_card`, `smartwrench`, carried recipes | **tested** - M-AI same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+
+### Changelog 0.2.29
+
+The machine's four numbers are now a loaded config file at Horizon 7ec3f5b:
+`config/rftoolsbase-server.toml` (`[infuser]` maxInfuse = 256, usePerTick =
+600, infuserMaxRF = 60000, infuserRFPerTick = 600) is registered, written with
+upstream's defaults when missing, and parsed by the port; the tick, the cost
+curve, the cap, the menu data slots, the command clamps and readouts and the
+tooltip read it. Proven in game: the default file and `/rftoolsbase config`
+agree; a shard at block level 64 infuses for 525 FE at the default cap but is
+refused when the game is launched with maxInfuse = 64 (600 FE, the shard and
+the item's level all stay); a malformed file falls back to the defaults and
+the shard infuses again - with an inverted SELFTEST_S19 leg. An external edit
+was measured not to reload at this pin (recorded). Version 0.2.29; 82 tests
+green.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Next slice
+
+**The declared energy capability from the loaded config** - the deviation this
+slice recorded: `buffer()` runs at registration, before the Config phase, so
+`infuserMaxRF`/`infuserRFPerTick` cannot reach `ModEnergyBuffer` today. Gate
+first whether the pin has any post-registration way to replace a declared
+capability (a mutable registrar handle, or a capability re-registration hook);
+absent surface -> record `blocked(capability-reconfigure)` and stop. It fits
+the same machines tier. The in-game assertion that would prove it: launch with
+`infuserMaxRF = 1000` and read `/rftoolsbase config` plus a `/rftoolsbase
+energy` write clamped at 1000, with the default launch's 60000 as the
+differential, phases A-AK unchanged exact in the same run.
+
+## Declared energy capability gate (2026-12-17, 0.2.29 unchanged, GH-primary)
+
+Scoped goal was the notes-tail `## Next slice` verbatim (the declared energy
+capability from the loaded config), quoted in the gate log. Gate first
+(evidence `ports/_shared/evidence/rftoolsbase/capability-gate/gate.log`,
+logged before any judgement): `licence-gate.py` exit 0 (`rftoolsbase: MIT
+status=ported -> dispatchable`), `dispatch-gate.py` exit 0 (`licence -> MIT:
+ok` / `registry -> OURS on main (status=ported): publish an Update, never an
+Add`). Manifest re-measured: version 0.2.29, `[native] horizon 7ec3f5b...`,
+mixins `e59da909...` -> already at the pin, **no recut**. Delivered package
+100,860 B, SHA-256
+`51ee4a5a4177d093c99177c8bc62cb005662a05631a89466a578749e7a5d7385`, 96 entries;
+unpacked, `horizon-mod.toml`, `README.md`, `src/lib.rs` and `src/runtime.rs` are
+byte-identical to the tree and no `Cargo.lock` is packed (the 0.2.29 ladder
+line `100,858 B caf545...` is one rebuild stale; `RECEIPT.md` and the file
+agree on `51ee4a5a`). Merge state (checked before any PR action): `#2707
+Update rftoolsbase 0.2.29 state=OPEN mergedAt=null`, head
+`submit/rftoolsbase-0.2.28`; main's entry head is 0.2.27 (the contents REST
+re-read was rate-limited - request id recorded in the log - and the PR title
+is the 0.2.29 append) -> **0.2.30 unused**. Resume check: standing hosted run
+**49970867266** (conclusion success, head `807777bb`) is green on the 0.2.29
+bytes - e2e default `PASS ... EXIT:0`, inverted `SELFTEST_S19` `FAIL ...
+EXIT:1` - so nothing was adopted or redone.
+
+### The gate: no post-registration replacement surface
+
+| Search | Result |
+|---|---|
+| `Hooks` methods carrying a `Registrar` | **one**: `register(&self, r: &mut dyn Registrar, cx: &RegistrationContext)`, doc "Once, at startup" (`mod_api_generated.rs:2168`; the only `dyn Registrar` in the trait) |
+| Registrar energy operations | `DefaultCapabilitiesRegistrar::block_energy(&mut self, block, ModEnergyBuffer)` - a registration-time write returning `()` (`default_capabilities.rs:40`) |
+| Provider-side energy operations | `DefaultCapabilitiesCapabilityProviders::block_energy(&self, block) -> Option<ModEnergyBuffer>` - a read (`default_capabilities.rs:65`); `host.capability_providers()` returns `&'static dyn CapabilityProviders` (`mod_api_generated_host.rs:10`) |
+| Second registration of the same block | `default_block_energy` is a `Vec` and `first_enabled` takes the **first** enabled declaration (`default_capabilities.rs:109`) - a later call cannot replace an earlier one |
+| Installed parts table | `Parts` fields are `pub(crate)` ("its fields are private, so mods cannot build or destructure it", `shared.rs:57`); `install_resolved_parts(Option<Parts>)` is an engine load boundary (`shared.rs:469`) - a mod has no `Parts` to install |
+| Energy hook methods | **0** of the pin's 854 hooks contain "energy" in their id; the 30 nested energy ids are buffers/handlers/reads (`surface.json` census in the log) |
+| Phase order | `ModPhase` is `Packages -> Registration -> Setup -> Config -> World -> Reloading` (`world/phase.rs:29`): the declaration runs in Registration, the config loads in Config |
+
+The adjacent measured fact: `RegistrationContext::setting` *can* read a
+setting at registration (`world/phase.rs`), but settings are the **client**
+settings store (`SettingsRegistrar::register_setting`, "client settings only",
+`parts/settings.rs:31`), a different store from the mod config file
+(`ConfigFiles`, `host/config.rs:55`) that carries `rftoolsbase-server.toml`.
+So no route exists from the loaded config to the declared capability.
+
+**Verdict: `blocked(capability-reconfigure)`.** No product change: the version
+stays **0.2.29**, the delivered package is unchanged (100,860 B,
+`51ee4a5a...`), no rebuild and no new hosted run (bytes unchanged, the
+standing run cited). Per the evidence-only ruling this is not a version.
+
+### Coverage at this pin (0.2.29 unchanged)
+
+Supersedes the 0.2.29 row `config values in the declared energy capability:
+partial`.
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - the declaration is registration-time and the pin has no post-registration replacement surface; the configured numbers drive the port's accounting and readouts |
+| `machine_infuser` config file and its readouts | **tested** - AK, standing run 49970867266, unchanged |
+| `machine_infuser` block + BE + menu/tooltip, admission | **tested** - A-AJ same run, unchanged |
+| `filter_module` family and GUI, `crafting_card`, `smartwrench`, carried recipes | **tested** - M-AI same run, unchanged |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` - stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+
+### Strict gates on the unchanged bytes
+
+- `check-slice.py rftoolsbase --strict` -> exit 0.
+- `check-e2e-logs.py rftoolsbase --strict` -> exit 0.
+- `check-skills.py --notes ports/rftoolsbase --strict` -> exit 0.
+- `check-skills.py --vision` / `--ci` on this file and on the report -> exit 0.
+- `verify-sdk-package.py rftoolsbase` -> 1/1, 13 checks ok.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: the capability gate is blocked(capability-reconfigure) and the 0.2.29 bytes are unchanged, so no new e2e run exists to take a frame in; the standing run's visual evidence was already handled and its PNGs deleted per protocol), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 49970867266, no new dispatch on the unchanged 0.2.29 bytes); single backend: no other backend tried
+
+### Next slice
+
+**The `config_reloading` on an external edit** - the other measured open row:
+an external edit of `rftoolsbase-server.toml` fired no `config_reloading`
+within 30 s (run 49961298372), while the handler is wired and the pin's reload
+path is covered only by an ignored engine test. It fits the same machines
+tier. Gate first whether the pin dispatches `config_reloading` for a file
+change at all (a `ConfigFiles` write through the host service vs an external
+editor write, watching the hook), and record `blocked(no-config-file-watch)`
+if it does not. The in-game assertion that would prove it: launch, rewrite the
+file through the host's own config service (or trigger `/reload`), and assert
+`/rftoolsbase config` reports the new `maxInfuse` while the machine refuses a
+shard at that new cap - with the external-edit no-op as the recorded control.
+
+## Config reload: the external edit does reload (2026-12-17, 0.2.30, GH-primary)
+
+### Gate (first, logged in `ports/_shared/evidence/rftoolsbase/config-reload-gate/gate.log`)
+
+The notes-tail `## Next slice` was this row (quoted in the gate log). The pin has
+not moved (7ec3f5b), so the 2026-12-16 standing-rows audit was not redone.
+
+- `licence-gate.py rftoolsbase` -> exit 0: `rftoolsbase: MIT  status=ported -> dispatchable`.
+- `dispatch-gate.py rftoolsbase` -> exit 0: `licence -> MIT: ok` + `registry -> OURS on main (status=ported): publish an Update, never an Add`.
+- Manifest re-measured: 0.2.29, `[native] horizon 7ec3f5b...`, mixins `e59da909...` -> already at the pin, **no recut**; the version moves to 0.2.30 only for this slice's product.
+- Delivered package was 100,860 B, `51ee4a5a...` (0.2.29).
+- Merge state (checked before any PR action): `#2707 Update rftoolsbase 0.2.29 state=OPEN mergedAt=null`, head `submit/rftoolsbase-0.2.28` (it carries 0.2.28 and 0.2.29); main's entry head is 0.2.27 -> **0.2.30 is unused**. A contents re-read was rate-limited (request id recorded in the gate log).
+- Resume check: standing hosted run 49970867266 is green on the 0.2.29 bytes; this slice changes them, so nothing was adopted.
+- Pin-surface census (`ports/_shared/sdk/7ec3f5b/surface.json`): `hook:register_configs` (collect, both), `hook:config_loading` (listen, both), `hook:config_reloading` (listen, both), `hook:config_unloading` (listen, server), `trait:ConfigFiles` (`read`/`write`/`stat`/`list`/`delete`), `ConfigPath::{new,owned_by,as_str,root,is_valid_name}`, `type:ConfigFile`/`ConfigKind`/`ConfigReloadingEvent` - all present.
+
+### Does the pin dispatch `config_reloading` for a file change? Yes
+
+Read from the pin's source (`ports/_shared/pins/horizon-7ec3f5b`): `NativeConfigs`
+(`game/modding/native_configs.rs`) polls every registered config file once a
+second (`CHECK_EVERY`, `due()`), compares its **text** (`changed()`, not the
+mtime) and dispatches `native_config_reloading` (`native_configs_poll`, called
+from `world/levels.rs:1341-1343` on every logical-server tick - "A config edited
+while the server is paused (empty) still reloads" - and from the window's frame
+step). The SDK documents it the same way (`hooks/mod_configs.rs:34-38`), and
+`ConfigFiles::write` is documented as "observed by the registered config reload
+poll". So this was **not** `blocked(no-config-file-watch)`.
+
+### The 0.2.29 "external edit did not reload" was a harness read, not the pin
+
+`ctl messages` is **newest first** (`horizon-ctl commands.rs:436`: "chat is
+newest first"), and the AK helper took `tail -1`, i.e. the *oldest* matching
+line in the window. In the 0.2.29 run the readout really had reloaded while the
+harness kept reading the stale line; this slice's first hosted attempt
+(50003861451) reproduced it exactly: the game log shows
+`Machine Infuser config: maxInfuse=64` right after the external edit and
+`maxInfuse=32` after the service write, while the harness printed 256. The
+helper now takes `head -1`. No pin defect, no mod defect: the reload path
+works.
+
+### What landed (0.2.30)
+
+- Runtime `config_text(InfuserConfig) -> String` (the `[infuser]` text in
+  `DEFAULT_CONFIG_TEXT`'s shape, so `parse_config` round-trips it) and
+  `config_set(InfuserConfig, key, value) -> Option<InfuserConfig>` (one key,
+  the same ranges `parse_config` keeps; `None` for an unknown key or an
+  out-of-range value). 3 tests (82 -> 85).
+- Glue: `/rftoolsbase config set <key> <value>` (op level 2, the seventh
+  harness control) writes the new text through the mod's own checked
+  `ConfigFiles` service - the route the pin's own test uses - and prints what
+  it wrote. It does not set the loaded config itself: the loaded value changes
+  only if the pin's reload poll really dispatches.
+- TDD red first: the tests were written against the missing functions and the
+  hosted ladder failed to compile with `E0425 cannot find function
+  config_text/config_set` (unit `EXIT:101`, run 49994236704).
+
+### Harness facts measured this slice (phase AL)
+
+- The external edit of `config/rftoolsbase-server.toml` **does** reload (64 read
+  back within the polls after the fix); the service write reloads too (32).
+- With `maxInfuse = 32` loaded, a level-64 shard is clamped to 32 and refused:
+  600 FE and the shard stay, block and item read 32.
+- An earlier hosted attempt (49985127094) went red on `cargo fmt` before the
+  test, and 50003861451 on a glue test that pinned the old command count (6);
+  both were fixed (the count test now asserts 7 and the new usage).
+
+### Ladder (hosted, pin `7ec3f5b`; `gh-slice.sh` on `test/github-actions-rftoolsbase`)
+
+Evidence: `ports/_shared/evidence/rftoolsbase/config-reload-gate/` (gate, red
+log); the hosted mirrors are under
+`ports/_shared/evidence/github-actions-probes/rftoolsbase/run-<id>/`.
+
+| Step | Run | Result |
+|---|---|---|
+| fmt red | 49985127094 | ladder `EXIT:1` (rustfmt diff in the new tests; e2e leg passed on the old bytes) |
+| test red | 49994236704 | unit **EXIT:101** (`E0425`: `config_text`, `config_set` missing) - the TDD red kept |
+| e2e fail (harness read) | 50003861451 | AL: external edit and service write both reloaded in the game log, but the harness read the oldest chat line; one glue test also failed on the old command count |
+| final | 50015993274 | ladder green (fmt, **85 passed**, clippy 0); e2e default A-AL **PASS**, `EXIT:0`; inverted `SELFTEST_S20` **FAIL** at AL with the marker, `EXIT:1` |
+| package x2 | local `cargo horizon-mod build` x2 (Cargo.lock removed) | **102,548 B**, SHA-256 `5f39186b2d2ab1bf113dfa23e8d3802b58a61c371fab87066f965ca99f035229`, 96 entries, byte-identical |
+| check / fits | local | `rftoolsbase 0.2.30 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`, `CHECK_EXIT:0`; `7ec3f5b  made for`, `FITS_EXIT:0` |
+| verify-package | local | **1/1**, 13 checks ok (sdk-test.log 85 passed, sdk-clippy.log 0 warnings) |
+
+Route (`gh-slice.sh dispatch`): `ROUTE_BACKEND=github`, `ROUTE_KIND=full`,
+`ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare
+Builds, 3 CircleCI; GH core 89%)`,
+`gh-slice: ROUTE_DECISION backend=github kind=full`; no other backend was
+tried.
+
+### In-game transcript (mirrored `e2e-human.log`, phase AL)
+
+```
+== AL: config reload (external-edit control; a host-service write reloads live) ==
+  external edit on disk: [infuser]|maxInfuse = 64|usePerTick = 600|infuserMaxRF = 60000|infuserRFPerTick = 600|
+  external edit readout after the polls: Machine Infuser config: maxInfuse=64 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600
+  config set reply: Config written: maxInfuse=32 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600
+  readout after the service write: Machine Infuser config: maxInfuse=32 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600
+  Machine Infuser at [202, 101, -12]: 600/60000 FE, infusing 0/5, block infused 32/32, shard rftoolsbase:dimensionalshard x1, target rftoolsbase:machine_infuser x1 infused 32, t=724 nonce=24
+  parsed: energy=600 shards=1 item=32 block=32 t=724
+  cap 32 from the reloaded config: still 600 FE and 1 shard, item 32
+PASS (AL): a config written through the mod's own service reloads live (maxInfuse 32 read back, a level-64 shard refused at it) with the external-edit control recorded
+```
+
+SELFTEST (final run, `SELFTEST_S20` via the generic `SELFTEST=1`):
+`FAIL: SELFTEST: the config written through the mod's own service reloaded to
+maxInfuse=32, so the assertion is alive (observed Machine Infuser config:
+maxInfuse=32 usePerTick=600 infuserMaxRF=60000 infuserRFPerTick=600) (selftest,
+must fail)` + `EXIT:1`.
+
+Visual: screenshots read-open 7 frame(s), sha256 d3207e2b94a939bdce0ec7cacfec173506dc9597f0d6033ea48c9691c7ebcf61, 4842a498c73a649c7549beab3ed4a8c3a146d9be8e8e6c0487a1ce029fa91103, 29b6200552ffd85db6eaad879d9a4e5538d83ab838de429dc6ce1cfa1ce25daa, 8224eee0aaf11ef197f2e570622e87db73900d7dc001090ea778811b2aec8741, c18f4c993b42f6595577610334df3aa768ac809a085dcba5076e8fb95d500d25, bf8b0f04761b01e440bef3b3d134e04da053cee4f8de627c88babf428e9cefe1, 3fde9a7f76096a8151536e51fdb6fcd99da01b2b51d8f2de0838676e3b8e3b86, verdict recorded (machine menu, filter read views and card GUI matching their parsed assertions), PNGs deleted (the other 14 frames are recorded by hash in `shots-50015993274/shots-verdict.txt`, no visual claim)
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+### Coverage at this pin (0.2.30)
+
+| Family | Coverage |
+|---|---|
+| `machine_infuser` config **reload** (external edit and a `ConfigFiles` write) | **tested** - AL: the external edit reloads to maxInfuse=64; `/rftoolsbase config set maxInfuse 32` reloads to 32; a level-64 shard clamped to 32 is refused (600 FE and the shard stay); SELFTEST_S20 EXIT:1. Supersedes the 0.2.29 row `not proven` (that reading was the newest-first chat read) |
+| `machine_infuser` config file (`[infuser]` four keys) | **tested** - AK, same run, unchanged |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - the 0.2.29 gate stands |
+| `machine_infuser` block + BE + menu/tooltip, admission | **tested** - A-AJ same run, unchanged exact |
+| `filter_module` family and GUI, `crafting_card`, `smartwrench`, carried recipes | **tested** - M-AI same run, unchanged exact |
+| `information_screen` dynamic readout | `blocked(no-neighbour-energy-read)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+
+### Changelog 0.2.30
+
+The config reload is proven at Horizon 7ec3f5b: a config file edited on disk
+(or written through the mod's own checked config service) reloads live - the
+pin's once-a-second poll hands the changed text back to `config_reloading` -
+so `/rftoolsbase config` reads the new `maxInfuse` and the Machine Infuser
+refuses a shard at the new cap. The 0.2.29 reading of "an external edit does
+not reload" was the harness reading the oldest chat line (`ctl messages` is
+newest first); with the fixed read the external edit reloads as well. The new
+`/rftoolsbase config set <key> <value>` harness control writes through the
+host's own `ConfigFiles` service, with pure `config_text`/`config_set` rules
+and 3 new tests (85 total). Version 0.2.30.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Next slice
+
+**No workable row of the machine family is left open at this pin.** The rows
+still standing are `blocked(capability-reconfigure)` (the energy declaration
+from the loaded config; the 0.2.29 gate proved there is no post-registration
+replacement surface), `blocked(no-neighbour-energy-read)`,
+`blocked(no-smartwrench-selector-block)`, `blocked(no-open-book-handle)` and
+the beacon/lectern/jukebox capture shapes. Re-measure all of them at the next
+pin before other work; if none unblocks, the next slice is whatever the owner
+queues from `## Deviations and gaps (slice 1)` - do not invent one.
+
+## Standing-row re-measure at the pin (2026-12-18, 0.2.30 unchanged, GH-primary)
+
+Scoped goal was the notes-tail `## Next slice` verbatim (re-measure every standing
+row at the pin before other work), quoted in the gate log. Gate first (evidence
+`ports/_shared/evidence/rftoolsbase/remeasure-7ec3f5b/gate.log`, logged before any
+judgement): `licence-gate.py` exit 0 (`rftoolsbase: MIT  status=ported ->
+dispatchable`), `dispatch-gate.py` exit 0 (`licence -> MIT: ok` / `registry ->
+OURS on main (status=ported): publish an Update, never an Add`). Manifest
+re-measured: version 0.2.30, `[native] horizon
+7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0` -> already at the pin, **no recut**.
+Delivered package 102,548 B, SHA-256
+`5f39186b2d2ab1bf113dfa23e8d3802b58a61c371fab87066f965ca99f035229` (the dispatch
+brief's numbers). Registry state (checked before any PR action): main's
+`mods/rftoolsbase.toml` head is **0.2.30** (`#2707 Update rftoolsbase 0.2.30
+state=MERGED mergedAt=2026-12-17T18:23:33Z`, head `submit/rftoolsbase-0.2.28`),
+no open `submit/rftoolsbase-*` PR -> a product change would be **0.2.31**.
+Resume check: the standing hosted run **50015993274** (conclusion success, head
+`f9d7a8d`, branch `test/github-actions-rftoolsbase`) is green on the 0.2.30 bytes
+- nothing was adopted or redone.
+
+### Row by row at 7ec3f5b
+
+| Recorded row | Measurement (gate log) | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` - the energy declaration from the loaded config | `DefaultCapabilitiesRegistrar::block_energy(&mut self, block, ModEnergyBuffer)` is a registration-time `()` write (`default_capabilities.rs:40`); the only `Hooks` method carrying a `Registrar` is `register` (`mod_api_generated.rs:2168`); a second declaration cannot replace the first (`first_enabled` takes the first enabled, `:109`); `Parts` fields are private and `install_resolved_parts` is an engine boundary (`parts/shared.rs:57`, `:469`); **0 of 854** hooks carry "energy" in their id; the declaration runs in Registration, the config in Config (`world/phase.rs:29-43`) | **stands** (unchanged from the 0.2.29 gate) |
+| `blocked(no-neighbour-energy-read)` - the information screen's dynamic readout | `LevelRef::capability(host, key, pos, side) -> Option<Capability<T>>` is in **both** pins' surfaces (`handle:LevelRef::capability`) and reads the handler of the block at **any** position (`item/capability.rs:184-191`); `ENERGY: CapabilityKey<dyn EnergyHandler>` reads amount/capacity (`item/energy_capability.rs:12-35`); the display half exists too: `block_entity_submit` (client, listen; vanilla's BER submit) with `BlockEntityDrawContext::text` (`hooks/block_entity_submit.rs:25`, `host/draw.rs:546`), and `ModBlockEntityView::set_client_update_fields` syncs the values to the client (`block/types.rs:130`) | **the recorded blocker no longer reproduces** - the read, the draw and the sync all exist at 7ec3f5b. The family is workable; no product change this slice (see Next slice) |
+| `blocked(no-smartwrench-selector-block)` - select-mode associate/select-master | upstream's only `ISmartWrenchSelector` mention is `SmartWrenchItem.java`; no block of RFToolsBase implements it, and this port has no selector block either (its only machine is the infuser; the wrench's select mode carries `rftoolsbase:wrench_data` for a future one) | **stands** |
+| `blocked(no-open-book-handle)` - the `manual` item | the surface's book entries are RecipeBook handles/`RecipeBooksRegistrar` only; `open_book` matches nothing in the API source; Patchouli stays unmapped | **stands** |
+| beacon/lectern/jukebox capture shapes (filter module) | pin persistence (`block_entity_nbt.rs`): beacon `Levels`+effects `:691`, lectern `Book`+`Page` `:753-754`, jukebox `RecordItem` `:612`, `:617`, while the campfire control saves an item list `f.items(4, true)` `:767` - no `Items` list for the capture read to consume | **stand** |
+
+### Coverage at this pin (0.2.30 unchanged)
+
+Supersedes the 0.2.30 row `information_screen dynamic readout:
+blocked(no-neighbour-energy-read) - re-grepped, stands`.
+
+| Family | Coverage |
+|---|---|
+| `information_screen` dynamic readout (powercell/RF-FE display, wrench modes) | **not ported - unblocked at 7ec3f5b** (re-measured 2026-12-18: the energy read, the text draw and the client sync all exist; the read half was already in 11cd443's surface, so the original record was inaccurate). Workable; next slice |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-measured, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - re-measured, stands |
+| `manual` | `blocked(no-open-book-handle)` - re-measured, stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:…)` - re-measured, stands |
+| everything else (machine, filter, card, wrench, carried recipes) | **tested** - standing run 50015993274, unchanged |
+
+### Upstream read for the readout (analysis only)
+
+`McJtyMods/RFToolsBase` `1.21_neo` at `4f7e15e64c7eb05365895773aa8f20f78ec4ac15`:
+`InformationScreenBlock.java` (horizontal facing; the click passes through to the
+block behind; the wrench toggles the mode; no GUI), `InformationScreenTileEntity.java`
+(every 10 ticks reads `getBlockPos().relative(orientation.getOpposite())`: an
+`IInformationScreenInfo` provider first, else any energy block entity through
+`DefaultPowerInformationScreenInfo`), `DefaultPowerInformationScreenInfo.java`
+(reads `Capabilities.EnergyStorage.BLOCK` at the neighbour, `{energy, maxenergy}`,
+two modes: power text and graphical bar). The clone was deleted after this record;
+no Java was copied or decompiled.
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.30, package 102,548 B `5f39186b…`, no rebuild
+and no new hosted run (the standing run 50015993274 is cited). The re-measure found
+one recorded blocker that does not reproduce at the pin - the information screen's
+`no-neighbour-energy-read` - so its family becomes the next slice with a concrete
+assertion; every other standing row re-measured as blocked with the exact symbols
+above.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: the pin is unchanged at 7ec3f5b and the delivered 0.2.30 bytes are unchanged, so a frame from a new e2e is unavailable - no run exists to take it in; the standing run's visual evidence was already handled and its PNGs deleted per protocol), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 50015993274, no new dispatch on the unchanged 0.2.30 bytes); single backend: no other backend tried
+
+### Next slice
+
+**The information screen dynamic readout** - the row that no longer reproduces as
+blocked. It fits the same `machines` tier: a block entity on the carried
+`rftoolsbase:information_screen`, one server tick that reads the facing-side
+neighbour's `ENERGY` capability through `LevelRef::capability` (amount/capacity into
+`set_client_update_fields`), and one `block_entity_submit` client draw with
+`draw.text`; the wrench toggles the text/graphical mode. The in-game assertion that
+would prove it: place `rftoolsbase:information_screen` against the
+`rftoolsbase:machine_infuser` at [202, 101, 0] holding 600 FE and read the screen's
+parsed line back through a harness control (e.g. `/rftoolsbase screen <pos> <nonce>`
+printing `energy=600 capacity=60000 mode=power`, from the synced block entity data,
+not from the screen's own state), with the same screen against a plain stone block
+reading `energy=none` as the differential, and `SELFTEST` inverting the 600. An
+offscreen screenshot read-open corroborates the drawn text.
+
+
+
+## Information screen dynamic readout (2026-12-19, 0.2.31, GH-primary)
+
+### Gate (first, logged in `ports/_shared/evidence/rftoolsbase/infoscreen-gate/gate.log`)
+
+The notes-tail `## Next slice` was this row (quoted in the gate log); the
+2026-12-18 re-measure had found `blocked(no-neighbour-energy-read)` no longer
+reproducing at 7ec3f5b, and the pin has not moved.
+
+- `licence-gate.py rftoolsbase` -> exit 0: `rftoolsbase: MIT  status=ported -> dispatchable`.
+- `dispatch-gate.py rftoolsbase` -> exit 0: `licence -> MIT: ok` + `registry -> OURS on main (status=ported): publish an Update, never an Add`.
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected continuation-slice answer, not a refusal.
+- Manifest re-measured: 0.2.30, `[native] horizon 7ec3f5b...`, mixins `e59da909...` -> already at the pin, no recut; the version moves to 0.2.31 only for this slice's product.
+- Delivered package was 102,548 B, `5f39186b...` (0.2.30).
+- Registry state (checked before any PR action): main's `mods/rftoolsbase.toml` head is **0.2.30**; no open `submit/rftoolsbase-*` PR -> **0.2.31** is unused.
+- Pin-surface census (`ports/_shared/sdk/7ec3f5b/surface.json`): `handle:LevelRef::capability`, `ENERGY` (`CapabilityKey<dyn EnergyHandler>`), `handle:ModBlockEntityView::set_client_update_fields`, `method:prelude::BlockEntitiesServerHost::block_entity_sync`, `hook:block_entity_submit` (with its `state`/`entity`/`draw` arguments), `hook:block_entity_tick`, `hook:block_entity_ticks`, `BlockEntityDrawContext` (pose `push/pop/translate/rotate_about/scale`, `quad`, `text`, `text_width`) - all present.
+- Jar census (the exact pack jar, sha256 `5195ba53...dd4b00`): the information screen family - blockstate with four horizontal facings, block/item models, texture, loot table, recipe, recipe advancement, Patchouli entry, and the Java `InformationScreenBlock`/`InformationScreenTileEntity`/`DefaultPowerInformationScreenInfo`/renderer/network classes.
+- Upstream read (analysis only, recorded at the 2026-12-18 re-measure): the tile entity reads `getBlockPos().relative(orientation.getOpposite())`, an `IInformationScreenInfo` provider first and else any energy block entity; `DefaultPowerInformationScreenInfo` reads `Capabilities.EnergyStorage.BLOCK` as `{energy, maxenergy}`, and the renderer draws the power text or a bar. This port's provider route is the SDK's own `ENERGY` capability.
+
+### What landed (0.2.31)
+
+- `ScreenPart`, a `BlockEntityPart` on a second block entity type
+  (`rftoolsbase:information_screen`) bound to the carried block.
+- The server tick (`block_entity_tick`): the facing is read from the block
+  state at the ticking position, the neighbour is `pos.relative(facing.getOpposite())`,
+  its `ENERGY` handler is asked through `LevelRef::capability(..., Some(face))`,
+  and `powered`/`energy`/`capacity` are kept in the saved compound. The same
+  values go into `set_client_update_fields`, and `block_entity_sync(pos)` runs
+  only when they changed (an idle screen writes nothing and answers `Unchanged`).
+- `block_entity_update_tag`: the readout keys (and `mode`) are what a client
+  merges on a chunk send or a wrench sync.
+- `block_entity_submit`: the power text (`600/60000 FE`, or `No power`) or the
+  bar + its percentage, laid on the panel's face for all four facings
+  (`screen_anchor`), full bright with a black outline.
+- The Smart Wrench's click on the screen toggles the mode (`power` <-> `graph`)
+  in the saved data and syncs it (upstream `InformationScreenBlock`). It runs
+  in `right_click_block`, not the item's first-use hook: a swallowed click
+  returns from `use_hand` before `item_use_first` (measured, see below).
+- `/rftoolsbase screen <pos:block_pos> [nonce:word]`: the eighth harness
+  control (level 0, the `info` reach rule), printing the synced compound:
+  `Information Screen at [x, y, z]: energy=... capacity=... mode=... t=... [nonce=...]`.
+- Runtime: `ScreenMode` (`name`/`toggled`/`from_name`), `ScreenPower`
+  (`new`), `screen_neighbour`, `screen_anchor`, `screen_power_text`,
+  `screen_bar_fraction`, `screen_line`; **6 new tests** (77 -> 83 runtime,
+  91 total with the 8 glue tests).
+- Version 0.2.31 in `horizon-mod.toml` and `Cargo.toml`.
+
+### Harness facts measured this slice (phase AM)
+
+- The screen places facing west from a player standing west of the cell; the
+  facing property is `rftoolsbase:information_screen[facing=west]`.
+- With the machine_infuser at [202,101,4] holding 600 FE, `/rftoolsbase screen 201 101 4`
+  reads `energy=600 capacity=60000 mode=power` - the neighbour's energy through
+  `LevelRef::capability(&ENERGY)` (amount 600, capacity 60,000), from the
+  block entity's synced compound.
+- **A swallowed wrench click never reaches `on_item_use_first`.** `use_hand`
+  returns on the cancelled `right_click_block` answer, so the first
+  implementation (the toggle in the item hook) toggled nothing (run
+  50445120413: mode stayed power). The toggle now runs in the
+  `right_click_block` server branch; one click reads `mode=graph`, the next
+  `mode=power`.
+- **A mob in the target cell blocks a placement** (the known End flake:
+  `the block did not change (blocked by an entity, or the item cannot be
+  placed)` at AL in run 50440873065). `place_machine`/`place_screen` now clear
+  entities around the target and retry once.
+- **`ctl look-at-block` at a face behind a placed block exits 1** (the ray is
+  occluded): the AM screenshots aim at the floor block in front of the screen
+  instead (run 50451869547 failed at the first aim).
+- Against a plain stone neighbour the same screen reads
+  `energy=none capacity=none` (the differential), and the generic
+  `SELFTEST=1` now selects `SELFTEST_S21`, which inverts the 600 assertion and
+  fails with the marker (`EXIT:1`).
+
+### Ladder (hosted, pin `7ec3f5b`; `gh-slice.sh` on `test/github-actions-rftoolsbase`)
+
+The dispatch routing kept refusing or failing (admission: queue backlog, then a
+stalled-run circuit; one `backend=groundbox` decision died at `gh workflow
+run`), so the push-triggered GitHub-hosted run of the same sha was the run
+watched each time (recorded in the gate log; the groundbox attempt created no
+run).
+
+| Attempt | Run | Result |
+|---|---|---|
+| fmt red | 50436334436 | ladder `EXIT:1` (rustfmt diff in the new runtime tests); e2e skipped |
+| TDD red | 50436748963 | fmt `EXIT:0`; unit **`EXIT:101`** (`E0422 ScreenPower`, `E0425 screen_neighbour`, `E0433 ScreenMode`, `screen_line`/`screen_power_text`/`screen_bar_fraction` missing); e2e skipped |
+| fmt red | 50437775844 | ladder `EXIT:1` (rustfmt diffs in lib.rs: import list, `draw.quad`, `screen_line`) |
+| fmt red | 50439345594 | ladder `EXIT:1` (rustfmt diff: `ScreenPower::new` call split) |
+| e2e red | 50440873065 | ladder **success**, package built; e2e `FAIL` at AL's placement (mob in the cell); SELFTEST leg not reached |
+| e2e red | 50445120413 | ladder success; e2e `FAIL` at AM (the wrench toggle never ran from the item hook) |
+| e2e red | 50451869547 | ladder success; e2e `FAIL` at AM (the occluded `look-at-block` exited 1) |
+| **final** | **50454640008** | ladder green (fmt `EXIT:0`, **91 passed**, clippy 0); package x2 byte-identical **109,372 B** `750696ea...` `CHECK_EXIT:0` `FITS_EXIT:0`; e2e A-AM **`PASS` `EXIT:0`**; inverted `SELFTEST_S21` **`FAIL`** with the marker **`EXIT:1`** |
+
+### In-game transcript (mirrored `e2e-human.log`, phase AM)
+
+```
+== AM: the information screen reads the facing machine's energy ==
+  screen placed at [201, 101, 4]: rftoolsbase:information_screen[facing=west]
+  Information Screen at [201, 101, 4]: energy=600 capacity=60000 mode=power t=621 nonce=1
+  parsed: energy=600 capacity=60000 mode=power
+  wrench click reply: {"block":{"block":"rftoolsbase:information_screen",...,"state":"rftoolsbase:information_screen[facing=west]"},"block_before":"rftoolsbase:information_screen[facing=west]",...}
+  Information Screen at [201, 101, 4]: energy=600 capacity=60000 mode=graph t=684 nonce=2
+  Information Screen at [201, 101, 4]: energy=600 capacity=60000 mode=power t=735 nonce=3
+  Information Screen at [201, 101, 4]: energy=none capacity=none mode=power t=757 nonce=4
+PASS (AM): the screen facing the 600 FE infuser reads energy=600 capacity=60000 mode=power from its synced block entity data; a wrench click toggles it to graph and back; against plain stone it reads energy=none
+```
+
+SELFTEST (final run, `SELFTEST_S21` via the generic `SELFTEST=1`):
+`FAIL: SELFTEST: the screen read energy=600 capacity=60000 mode=power from the
+facing machine, so the assertion is alive (observed Information Screen at
+[201, 101, 4]: energy=600 capacity=60000 mode=power t=644 nonce=1) (selftest,
+must fail)` + `EXIT:1`.
+
+### Coverage at this pin (0.2.31)
+
+| Family | Coverage |
+|---|---|
+| `information_screen` dynamic readout (neighbour energy, text/bar modes, wrench toggle) | **tested** - AM: the screen facing the 600 FE infuser reads `energy=600 capacity=60000 mode=power` from its synced block entity data, the wrench toggles `graph` and back, plain stone reads `energy=none`; SELFTEST_S21 inverts the 600. Supersedes the row `not ported - unblocked at 7ec3f5b` |
+| `information_screen` block/item placement, recipe, loot | **tested** - K, same run, unchanged |
+| `information_screen` provider route (`IInformationScreenInfo` from another mod) | **blocked(no-cross-mod-api)**: each port is its own crate with no shared symbol table (ARCHITECTURE.md §3); the SDK `ENERGY` cap is the generic route this port reads |
+| `information_screen` monitor-log GUI (the jar's two packets) | **blocked(no-client-text-readout)**: the list is drawn text in a screen and `ctl screen` reads no drawn text (the rftoolsutility `redstone_information` ruling) |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-measured 2026-12-18, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no `ITabletSupport` consumer in this port |
+| everything else (machine, filter, card, wrench, carried recipes) | **tested** - same final run, A-AL unchanged |
+
+### Changelog 0.2.31
+
+The information screen is now a working machine display: its block entity
+reads the facing-side neighbour's energy every server tick (through the SDK's
+`ENERGY` capability), keeps the amount, capacity and presence in its synced
+data, draws the power text or the graphical bar with its percentage in
+`block_entity_submit`, and the Smart Wrench toggles the two modes. The new
+`/rftoolsbase screen <pos> [nonce]` harness control reads the same synced
+compound, and the AM in-game phase proves 600/60000 from the 600 FE infuser,
+the graph/power toggle, the stone differential and its SELFTEST inversion. 6
+new runtime tests (91 total). Version 0.2.31.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 2 frame(s), sha256 b647a2b0c6556c57ed55a869d18ab64d6fc7b871bdd903818c8b20fa13317275, 57d6ae186b2a309d7bc30eedd4525dc6dac39d1359cd335c4299d7430362491f, verdict recorded (the drawn power text and graph percentage match their parsed modes; the bar's extent not claimed), PNGs deleted
+
+CI: backend=github (the push-triggered GitHub-hosted run 50454640008 on ubuntu-24.04 is the slice run; the routed dispatch was refused or failed and created no run); single backend: no other backend tried
+
+### Next slice
+
+**The screen's remaining upstream half**, gated first: (1) the click passing
+through to the block behind (upstream `InformationScreenBlock` forwards the
+use) - in game: a lever at [200,101,4] behind a screen at [201,101,4], a
+right-click on the screen, `ctl block 200 101 4` reads `lever[powered=true]`,
+with the same click on a screen against stone as the no-effect control;
+(2) the `IInformationScreenInfo` provider route - needs a cross-mod capability
+key, so gate it as `blocked(no-cross-mod-api)` unless the pin grows one; (3)
+the monitor-log GUI - gate it as `blocked(no-client-text-readout)` unless a
+parsed client text readback exists. If none is expressible, the slice is the
+gate evidence and the next job is the owner's queued row, not an invented one.
+
+## Information screen click-through (2026-12-19, 0.2.32, GH-primary)
+
+### Gate (first, logged in `ports/_shared/evidence/rftoolsbase/clickthrough-gate/gate.log`)
+
+The notes-tail `## Next slice` was this row (quoted in the gate log).
+
+- `licence-gate.py rftoolsbase` -> exit 0: `rftoolsbase: MIT  status=ported -> dispatchable`.
+- `dispatch-gate.py rftoolsbase` -> exit 0: `licence -> MIT: ok` + `registry -> OURS on main (status=ported): publish an Update, never an Add`.
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected continuation-slice answer.
+- Manifest at dispatch: 0.2.31, `[native] horizon 7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0` -> already at the pin, no recut; the version moves to 0.2.32 only for this slice's product.
+- Delivered package was 109,372 B, `750696ea178c24794b9f1cbfa23d5ab98e6bc5f170bcf03b64491300048e2425` (0.2.31); registry main head 0.2.31 (`kind = "native-mod"`); no open `submit/rftoolsbase-*` PR -> 0.2.32 is unused.
+- Pin-surface census (`ports/_shared/sdk/7ec3f5b/surface.json`, hash `04ed08b9683da208abe5d084cd486403`): `hook:use_without_item`, `hook:use_item_on`, `hook:use_item_on_block`, `hook:right_click_block`, `method:prelude::PlayersServerHost::fake_player`, `handle:PlayerRef::perform_action_scoped`, `handle:PlayerActionSetup::new`, `handle:BlockHit::new`, `handle:Registrar::block_part` - all present.
+- Upstream read (analysis only, the clone at the exact 6.0.11 commit `4f7e15e6`): `InformationScreenBlock.useWithoutItem` runs `super.useWithoutItem`, and when that is not `SUCCESS` re-points the hit at `pos.relative(orientation.getOpposite())` and returns `world.getBlockState(offset).useWithoutItem(world, player, result)`.
+
+### What landed (0.2.32)
+
+- `ScreenClickPart`, a `BlockPart` on the carried `rftoolsbase:information_screen`
+  (`r.block_part`), whose `use_without_item` queues the click for the block behind
+  the screen's face.
+- `information_tick` drains it: `ServerHost::fake_player` +
+  `PlayerRef::perform_action_scoped` with `PlayerAction::UseOn`, the player's exact
+  held stack (None for an empty hand) and an actor view beside the clicked face.
+  When the only effect was a menu (which a connectionless actor cannot open), the
+  behind block's own menu is opened for the player with `PlayerRef::open_menu`.
+- Why a tick and not the click: measured (probe runs below) that `fake_player`
+  refuses inside the player's own click turn - `in_place=true`,
+  `max_players=Some(8)`, the player real, yet both the port's UUID and a second one
+  answer `None`, and the pin's own `LevelRef::use_item_on_block` answers `Ok(Fail)`
+  for the same reason. A block entity tick has no swapped-in guest turn, which is
+  the context machines run `perform_action_scoped` in.
+- `runtime::ScreenForward` / `screen_forward` (the target, the face, the hit point
+  on the target's face and the actor's eye/yaw/pitch) and `runtime::ForwardedUse` /
+  `ends_click`; **2 new tests** (83 -> 85 runtime, 93 total with the 8 glue tests).
+- Version 0.2.32 in `horizon-mod.toml` and `Cargo.toml`.
+
+### Harness facts measured this slice (phase AN)
+
+- A screen facing east at [201,101,12] sits in front of the lever at [200,101,12];
+  the player stands east at [203.5,101,12.5] and clicks with an empty hand.
+- One tick later the queued click toggles the lever: `powered=false` ->
+  `powered=true`; a direct click on the lever toggles it back; with stone behind
+  the same click changes nothing.
+- A chest behind the screen opens its menu for the player: the actor's use ends
+  `EffectBlocked`, and the tick's `open_menu` opens the chest's own menu.
+- The click forward runs one tick later than upstream's synchronous return, and a
+  behind block that passes does not fall through to the item on the screen (the
+  click was already answered). A forwarded use's item transformations are not
+  written back to the player's hand. Recorded deviations of the pin's actor API.
+
+### Ladder (hosted, pin `7ec3f5b`; `gh-slice.sh` on `test/github-actions-rftoolsbase`)
+
+| Attempt | Run | Result |
+|---|---|---|
+| TDD red | 50462209166 | fmt `EXIT:0`; unit **91 passed; 2 failed** (exactly `a_screens_click_is_acted_on_at_the_block_behind_it`, `a_forwarded_click_ends_the_outer_one_unless_it_passed`), `EXIT:101`; e2e skipped by `needs: ladder` |
+| probe | 50469116565 | ladder green; e2e `FAIL` at AN with `RFB-P4 forward ScreenForward {…}`, `RFB-P5 no fake` - the click-turn refusal |
+| probe | 50476781594 | ladder green; e2e `FAIL` at AN with `RFB-P5a in_place=true max_players=Some(8) is_fake=Some(false)`, `RFB-P5b level use Ok(Fail)`, `RFB-P5c alt fake=false`, `RFB-P5d own fake=false` - the refusal is not the UUID, name or level (probe removed before the final run) |
+| **final** | **50481710856** | fmt `EXIT:0`; **93 passed**, 0 failed; clippy **0 warnings**; package x2 byte-identical **113,241 B** `c0cace3a...`, `CHECK_EXIT:0`, `FITS_EXIT:0`; e2e A-AN **`PASS` `EXIT:0`**; inverted `SELFTEST_S22` **`FAIL`** with the marker **`EXIT:1`** |
+
+The final run was the push-triggered GitHub-hosted run (the routed dispatch was refused:
+GitHub admission on queue backlog, Groundbox on capacity/backlog, Sengi credits
+exhausted, Circle's project probe 403).
+
+### In-game transcript (mirrored `e2e-human.log`, phase AN)
+
+```
+== AN: the screen's click passes to the block behind it ==
+  lever before: minecraft:lever[face=floor,facing=north,powered=false]
+  click reply: {"block":{"block":"rftoolsbase:information_screen","loaded":true,"pos":[201,101,12],"state":"rftoolsbase:information_screen[facing=east]"},"block_before":"rftoolsbase:information_screen[facing=east]",
+  lever after: minecraft:lever[face=floor,facing=north,powered=true]
+  direct click reply: {"block":{"block":"minecraft:lever","loaded":true,"pos":[200,101,12],"state":"minecraft:lever[face=floor,facing=north,powered=false]"},"block_before":"minecraft
+  lever after a direct click: minecraft:lever[face=floor,facing=north,powered=false]
+  behind the screen after the control click: minecraft:stone
+  the chest behind the screen opened its menu for the player
+PASS (AN): an empty-hand click on the information screen toggles the lever behind it (powered=false -> true), a direct click toggles it back, a chest behind it opens its menu for the player, and the same click against a stone neighbour changes nothing and opens nothing
+```
+
+SELFTEST (final run, `SELFTEST_S22` via the generic `SELFTEST=1`):
+`FAIL: SELFTEST: the click on the screen toggled the lever behind it, so the
+assertion is alive (observed minecraft:lever[face=floor,facing=north,powered=true])
+(selftest, must fail)` + `EXIT:1`.
+
+### Coverage at this pin (0.2.32)
+
+| Family | Coverage |
+|---|---|
+| `information_screen` click-through to the block behind (lever toggle, chest menu, stone control) | **tested** - AN: an empty-hand click on the screen toggles the lever behind it (`powered=false` -> `true`), a direct lever click toggles it back, a chest behind a screen opens its menu for the player, and against stone nothing changes and no menu opens; `SELFTEST_S22` inverts the lever assertion |
+| `information_screen` provider route (`IInformationScreenInfo` from another mod) | **blocked(no-cross-mod-api)** - re-measured at 7ec3f5b: the SDK's capability list is the fixed built-in set, and `CapabilityKey::new` is documented "A mod's own capability, answered only by the parts registered for it" - a key is typed in one mod crate, so no cross-mod provider key exists; the SDK `ENERGY` cap is the generic route this port reads |
+| `information_screen` monitor-log GUI (the jar's two packets) | **blocked(no-client-text-readout)** - re-measured at 7ec3f5b: the screen hooks are draw/cancel/input (`hook:screen_draw` is a listen: draw only) and no handle returns text a screen drew, so no parsed client text readback exists (the rftoolsutility `redstone_information` ruling) |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no `ITabletSupport` consumer in this port |
+| everything else (machine, filter, card, wrench, carried recipes) | **tested** - same final run, A-AM unchanged |
+
+### Changelog 0.2.32
+
+The information screen now passes a click on it to the block behind its face:
+a queued click runs on the screen's next server tick through a fake actor
+holding the player's exact stack, and a menu the actor cannot open is opened
+for the player instead. The AN in-game phase proves a lever toggling behind a
+screen (and back by a direct click), a chest behind a screen opening its menu,
+and a stone neighbour as the no-effect control, with `SELFTEST_S22` inverting
+the lever assertion. 2 new runtime tests (93 total). Version 0.2.32.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 3 frame(s), sha256 b273ca5ddcf4d421fa9103398cdc7ab707109957c1f9fb5a9529feebf1b8272c, 6c792a9358aff6729e2646c4235fde7ce02eba68053153a049aadde506f934f4, 46a287f46d13473120ce4f1f6b0a83256a2dee4384b810abddb23606ce30b542, verdict recorded (power frame draws the gold 600/60000 FE matching the parsed power mode; graph frame draws the bar with 1%, the parsed graph mode's fraction; the lever frame shows the lever at the asserted cell in front of the screen - the powered state itself is the parsed ctl block assertion, not claimed from pixels), PNGs deleted
+
+CI: backend=github (the push-triggered GitHub-hosted run 50481710856 on ubuntu-24.04 is the slice run; no routed dispatch ran: GitHub admission refused on queue backlog, Groundbox on capacity/backlog, Sengi credits exhausted, Circle project probe 403); single backend: no other backend tried
+
+### Next slice
+
+No unblocked family remains in this port: the screen's provider route and
+monitor-log GUI are both re-measured blocked above, and every other standing
+row is blocked or not ported. The next job is the owner's queued row. If one
+must be named, the nearest is the monitor-log GUI re-gated at the next pin: it
+needs a parsed client text readback (a `ctl`/handle that returns the lines a
+screen drew), and the in-game assertion would be opening the monitor screen
+with a logged entry and reading its drawn line back parsed, not just its
+widgets.
+
+## Top-up gate: monitor-log GUI re-gated at the pin (2026-12-21, 0.2.32 unchanged, GH-primary)
+
+Scoped goal was this file's tail `## Next slice` (the monitor-log GUI re-gated).
+Gate first, before any judgement, and every command with its output is in
+`ports/_shared/evidence/rftoolsbase/topup-gate/gate.log`:
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok` / `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- Registry state (checked before any action): main's `mods/rftoolsbase.toml` head is **0.2.32**
+  (`kind = "native-mod"`), no open `submit/rftoolsbase-*` PR -> the next product version would be
+  **0.2.33**, unused. This slice never publishes or opens a PR.
+- Manifest 0.2.32 in `horizon-mod.toml` and `Cargo.toml`; delivered `rftoolsbase.hmod`
+  **113,241 B**, SHA-256 `c0cace3a5b495f2bb3691e15aa319b6c609868a45ce5e6d03761d15658e8bd13`;
+  pin `7ec3f5b…` / mixins `e59da909…` already declared -> no recut.
+- Standing hosted run **50481710856** (`test/github-actions-rftoolsbase`, head `c17ca532`,
+  ladder + e2e both success): 93 tests passed, package x2 byte-identical to the delivered
+  bytes (`package-manifest.txt`: `BUILD_CMP=identical`, `CHECK_EXIT=0`, `FITS_EXIT=0`),
+  e2e `PASS` + `EXIT:0`, inverted SELFTEST `EXIT:1`, shots manifest
+  `shots-50481710856/shots-manifest.txt`. Nothing was re-run: the bytes are unchanged.
+
+### The re-measure: no parsed client text readback at 7ec3f5b
+
+Surface census (`ports/_shared/sdk/7ec3f5b/surface.json`, hash `04ed08b9683da208abe5d084cd486403`):
+
+- The pin has **39 screen hooks** (listen 14, replace 5, cancel 16, collect 4). `hook:screen_draw`
+  is a **listen** hook whose only outputs are draws (`draw: &'a mut dyn DrawContext`).
+  `hook:screen_render_post` hands `screen: &ScreenView`, and `ScreenView` carries exactly
+  `id, menu, title, rect, slots, mouse, partial_tick` - no text it drew.
+- `trait:DrawContext` has **37 methods, all draw sinks** (text, quad, sprite, fill, ...); none
+  returns what was drawn.
+- Every `Vec<String>` / `Vec<(text::Text, u32)>` in the hook surface is a **`&mut` in-parameter a
+  mod pushes lines into** (tooltip collectors, chat suggestions, debug-entry lines, sign lines,
+  ...); none returns drawn lines. The only screen-adjacent text reads are a text field's own value
+  (`client::widgets::TextField::value`) and rendering a `text::Text` the caller already holds
+  (`text::Text::plain`) - neither is the lines a screen drew.
+- The `ctl` side reads `screen` ("the open screen or title menu, its buttons and its slots") and
+  `ui` ("every widget ... id, kind, label, bounds, value") - widgets, not drawn text.
+
+**Verdict: `blocked(no-client-text-readout)` stands.**
+
+### The jar's two packets, read from upstream (analysis only)
+
+Jar census: `modules/informationscreen/network/PacketGetMonitorLog.class` and
+`PacketMonitorLogReady.class` (jar SHA-256 `5195ba53…dd4b00`, the licence evidence). Upstream
+`McJtyMods/RFToolsBase` at `4f7e15e6` (`1.21-6.0.11`), read shallow and deleted after:
+
+- `InformationScreenRenderer.java:27` sends `PacketGetMonitorLog` every 250 ms;
+- `PacketGetMonitorLog.java:44-45` answers `PacketMonitorLogReady(pos, h.getInfo(mode))` from the
+  neighbour provider's `TypedMap`;
+- `DefaultPowerInformationScreenInfo.java:21-22,40-53` fills `energy`/`maxenergy` from
+  `Capabilities.EnergyStorage.BLOCK` and renders the power text or the graphical bar in the
+  world.
+
+So the pair is the information screen's client-data sync, not a separate GUI. The port carries
+the same behaviour on the pin's own route: the server tick reads the neighbour `ENERGY` capability
+and syncs the readout keys (`set_client_update_fields` + `block_entity_sync`, `src/lib.rs:1564`,
+`:1608-1609`), `block_entity_update_tag` (:311) is the client merge, `block_entity_submit` draws
+the text/bar, `/rftoolsbase screen` parses the synced compound, and phase AM proved
+`energy=600 capacity=60000 mode=power` against the 600 FE infuser with a stone differential. The
+data half is tested; only the drawn lines have no parsed readback (their content is the synced
+data AM asserts; their rendering is screenshot-only, and AM read 2 frames).
+
+### Standing rows re-grepped at the pin
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | **0 of 854** hooks carry "energy" in their id; the energy declaration is a registration-time `()` write (`DefaultCapabilitiesRegistrar::block_energy`), and `ModPhase` runs Registration before Config | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `handle:CapabilityKey::new`: "A mod's own capability, answered only by the parts registered for it" | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 ids carry `ISmartWrenchSelector`/`selectBlock` | stands |
+| `blocked(no-open-book-handle)` | 0 ids carry `open_book`/`openBook` | stands |
+| beacon/lectern/jukebox capture shapes | `block_entity_nbt.rs`: beacon `Levels` + effects, lectern `Book` + `Page`, jukebox `RecordItem`, campfire an item list | stand |
+
+### Coverage at this pin (0.2.32 unchanged)
+
+Supersedes the 0.2.32 `information_screen monitor-log GUI` row.
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-21: the screen hooks are draw/cancel/input, `ScreenView` carries no text, `DrawContext` is a draw sink, no handle returns the lines a screen drew, and `ctl screen`/`ui` read widgets only. The data half (neighbour energy -> synced readout -> drawn text/bar) is carried by the sync route and **tested** in AM |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:…)` - stands |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 50481710856, unchanged |
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.32, package 113,241 B `c0cace3a…`, no rebuild and no new
+hosted run (the standing run 50481710856 is cited). The re-gate measured no parsed client text
+readback at 7ec3f5b, so the monitor-log GUI row stays `blocked(no-client-text-readout)`; the
+upstream read shows the jar's two packets are the information screen's client-data sync, whose
+data half this port already carries and AM proves.
+
+Skills: superpowers/using-superpowers,writing-plans,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: the monitor-log re-gate is blocked(no-client-text-readout) and the 0.2.32 bytes are unchanged, so no new in-game leg ran and no frame exists to take; the standing run's frames were already read and deleted per protocol), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 50481710856, no new dispatch on the unchanged 0.2.32 bytes); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port.** The standing rows were re-measured at
+`7ec3f5b` in this gate: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin
+grows a `ctl`/handle that returns the lines a screen drew, the provider route is
+`blocked(no-cross-mod-api)`, and `capability-reconfigure`, `no-smartwrench-selector-block`,
+`no-open-book-handle` and the beacon/lectern/jukebox shapes stand. If one must be named, the
+nearest is the **monitor-log GUI**: its in-game assertion, once the readback exists, is placing
+the `rftoolsbase:information_screen` against the 600 FE `rftoolsbase:machine_infuser`, opening
+its monitor screen with a logged entry and reading the drawn line back parsed
+(`energy=600 capacity=60000 mode=power`), with the same screen against plain stone as the
+no-entry control (the line reads no power) and `SELFTEST` inverting the 600. Re-gate all rows at
+the next pin; until then the next job is the owner's queued row - do not invent one.
+
+## Top-up re-gate at the pin, second pass (2026-12-22, 0.2.32 unchanged, GH-primary)
+
+The same re-gate as the 2026-12-21 top-up, re-run at the unchanged pin: no unblocked family remains,
+so the standing rows are re-measured rather than re-attempted. Every command with its output is in
+`ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-22/gate.log` (reproducible with its
+`gate.sh` + `regate.py`).
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok`; `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected
+  continuation-slice answer.
+- Registry state, observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.32**
+  (`kind = "native-mod"`); **no open `submit/rftoolsbase-*` PR**; the next product version would be
+  0.2.33, unused. Nothing was published or opened (a slice never does).
+- Manifest 0.2.32, pin `7ec3f5b...` / mixins `e59da909...` already declared -> no recut; delivered
+  `rftoolsbase.hmod` **113,241 B**, SHA-256 `c0cace3a...`, the same bytes the registry's 0.2.32
+  record names.
+- Pin surface (`ports/_shared/sdk/7ec3f5b/surface.json`): internal hash
+  `04ed08b9683da208abe5d084cd486403` - the same hash the 0.2.32 gate recorded, so the surface has
+  not changed since. 854 hooks / 244 traits / 2,031 handles / 70 functions.
+- Standing hosted run **50481710856** (`AdLf0208/rftools_base`, `test/github-actions-rftoolsbase`,
+  head `c17ca532`) re-verified as success via `gh run view`; its mirror
+  (`run-50481710856/verdict.txt`) deployed exactly the delivered bytes
+  (`PACKAGE_DEPLOYED ... size=113241 sha256=c0cace3a...`). No new run was dispatched: the bytes are
+  unchanged and this slice changes no product.
+
+### No parsed client text readback at 7ec3f5b (re-measured)
+
+- **39 screen hooks** (`'screen' in id`: listen 14 / replace 5 / cancel 16 / collect 4; the narrower
+  `hook:screen*` prefix gives 32). `hook:screen_draw` is a listen hook that only draws through
+  `draw: &'a mut dyn DrawContext`.
+- **`ScreenView`** carries exactly `id, menu, title, rect, slots, mouse, partial_tick` - no field
+  holds text a screen drew.
+- **`DrawContext`** has 37 methods; 27 declare a return value (success flags/`Result`s, geometry
+  reads `size`/`text_width`/`translation`/`hotbar_origin`/`game_time_delta_ticks`, clip and
+  translation state, one `TextFieldLayout`) - **none returns the text or lines drawn**. (Refines the
+  earlier one-line summary "all draw sinks"; the verdict is unchanged.)
+- **Every text-carrying hook argument** (9: the tooltip `lines`, `skipped_ids`/`skipped_groups`,
+  item/standalone `models`, sign `lines`) is a `&'a mut` in-parameter a mod pushes into; **0** are
+  non-mut. No hook returns drawn lines.
+- The 94 returning text signatures across traits/handles/functions are id/name getters, host
+  queries, or a re-render of a `Text` the caller already holds (`text::Text::plain`/`render`,
+  `TextField::value`) - none is the lines a screen drew.
+- `ctl screen` reads "the open screen or title menu, its buttons and its slots"; `ctl ui` reads
+  "every widget ... id, kind, label, bounds, value" (`docs/horizon-ctl-commands.md`). Widgets, not
+  drawn text.
+
+**Verdict: `blocked(no-client-text-readout)` stands.**
+
+The jar's two packets are unchanged (`PacketGetMonitorLog`/`PacketMonitorLogReady` in
+`rftoolsbase-1.21-6.0.11.jar`, SHA-256 `5195ba53...dd4b00`); the standing read records them as the
+information screen's client-data sync, whose data half this port carries and AM proves.
+
+### Standing rows re-grepped at the pin
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | **0 of 854** hook ids contain "energy"; `block_energy(&mut self, &BlockKey, ModEnergyBuffer)` is a registrar declaration and the `ModPhase` order is `Packages, Registration, Setup, Config, World` (`phase.rs:29-39`), so Registration runs before Config | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `handle:CapabilityKey::new`: "A mod's own capability, answered only by the parts registered for it." | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector` / `selectBlock` / `select_block` in the whole surface | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book` / `openBook` | stands |
+| beacon/lectern/jukebox capture shapes | `block_entity_nbt.rs` at the pin: beacon `Levels` + effects (L685), lectern `Book` + `Page` (L752), jukebox `RecordItem` (L611), campfire 4-item list + `CookingTimes` (L766) | stand |
+
+### Coverage at this pin (0.2.32 unchanged)
+
+Supersedes the 2026-12-21 top-up's rows; every verdict is the same.
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-22: no handle returns the lines a screen drew; the data half (neighbour energy -> synced readout -> drawn text/bar) is carried and **tested** in AM |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no `ITabletSupport` consumer in this port |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 50481710856, unchanged |
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.32, package 113,241 B `c0cace3a...`, no rebuild and no new
+hosted run (the standing run 50481710856 is cited). The second re-gate at the unchanged pin
+reproduced every standing verdict, `blocked(no-client-text-readout)` for the monitor-log GUI
+included.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: no new in-game leg ran - the monitor-log re-gate is blocked(no-client-text-readout) and the 0.2.32 bytes are unchanged, so there is nothing new to capture; the standing run's shots were already handled and deleted in the 0.2.32 slice), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 50481710856, no new dispatch on the unchanged 0.2.32 bytes); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port.** Every standing row was re-measured at `7ec3f5b`
+again: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin grows a `ctl`/handle
+that returns the lines a screen drew, the provider route is `blocked(no-cross-mod-api)`, and
+`capability-reconfigure`, `no-smartwrench-selector-block`, `no-open-book-handle` and the
+beacon/lectern/jukebox shapes stand. If one must be named, the nearest is the **monitor-log GUI**:
+its in-game assertion, once the readback exists, is placing the `rftoolsbase:information_screen`
+against the 600 FE `rftoolsbase:machine_infuser`, opening its monitor screen with a logged entry and
+reading the drawn line back parsed (`energy=600 capacity=60000 mode=power`), with the same screen
+against plain stone as the no-entry control (the line reads no power) and `SELFTEST` inverting the
+600. Re-gate all rows at the next pin; until then the next job is the owner's queued row - do not
+invent one.
+
+## Top-up re-gate at the pin, third pass (2026-12-22, 0.2.32 unchanged, GH-primary)
+
+The same re-gate as the 2026-12-21 top-up and its 2026-12-22 second pass, re-run at the unchanged pin
+(a respawn re-gate): no unblocked family remains, so the standing rows are re-measured rather than
+re-attempted. Every command with its output is in
+`ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-22-pass3/gate.log` (reproducible with its
+`gate.sh` + `regate.py`).
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok`; `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected
+  continuation-slice answer.
+- Registry state, observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.32**
+  (`kind = "native-mod"`, name `RFTools Base`, sha256 `c0cace3a...`); **no open `submit/rftoolsbase-*`
+  PR** (`gh pr list --state open --search rftoolsbase` -> `[]`); the next product version would be
+  0.2.33, unused. Nothing was published or opened (a slice never does).
+- Manifest 0.2.32 in `horizon-mod.toml` and `Cargo.toml`; pin `7ec3f5b...` / mixins `e59da909...`
+  already declared -> no recut; delivered `rftoolsbase.hmod` **113,241 B**, SHA-256 `c0cace3a...`,
+  the same bytes the registry's 0.2.32 record names.
+- Pin surface (`ports/_shared/sdk/7ec3f5b/surface.json`, file sha256 `1bb50067...`): internal hash
+  `04ed08b9683da208abe5d084cd486403` - the same hash the 0.2.32 gate recorded, so the surface has
+  not changed. 854 hooks / 244 traits / 2,031 handles / 70 functions / 1,934 types.
+- Standing hosted run **50481710856** (`AdLf0208/rftools_base`, `test/github-actions-rftoolsbase`,
+  head `c17ca532`, workflow `test-pipeline`) re-verified as `conclusion: success` via `gh run view`;
+  its mirror (`run-50481710856/verdict.txt`) reads `JOBS ladder=success e2e=success` and
+  `PACKAGE_DEPLOYED ... size=113241 sha256=c0cace3a...`; `shots-50481710856/` holds only
+  `shots-manifest.txt`. No new run was dispatched: the bytes are unchanged and this slice changes no
+  product.
+
+### No parsed client text readback at 7ec3f5b (re-measured)
+
+- **39 screen hooks** (`'screen' in id`: listen 14 / replace 5 / cancel 16 / collect 4; the narrower
+  `hook:screen*` prefix gives 32). `hook:screen_draw` is a listen hook that only draws through
+  `draw: &'a mut dyn DrawContext`.
+- **`ScreenView`** carries exactly `id, menu, title, rect, slots, mouse, partial_tick`; 0 fields name
+  text or drawn output - no field holds text a screen drew.
+- **`DrawContext`** has 37 methods; 27 declare a return value (success flags/`Result`s, geometry
+  reads `size`/`text_width`/`translation`/`hotbar_origin`/`game_time_delta_ticks`, clip and
+  translation state, one `TextFieldLayout`) - **none returns the text or lines drawn**.
+- **Every text-carrying hook argument** (9: the tooltip `lines`, `skipped_ids`/`skipped_groups`,
+  item/standalone `models`, sign `lines`) is a `&'a mut` in-parameter a mod pushes into; **0** are
+  non-mut. No hook returns drawn lines.
+- The 94 returning text signatures across traits/handles/functions are id/name getters, host
+  queries, or a re-render of a `Text` the caller already holds (`text::Text::plain`/`render`,
+  `TextField::value`) - none is the lines a screen drew.
+- `ctl screen` reads "the open screen or title menu, its buttons and its slots"; `ctl ui` reads
+  "every widget ... id, kind, label, bounds, value" (`docs/horizon-ctl-commands.md`). Widgets, not
+  drawn text.
+- The only monitor-adjacent candidates are the draw hooks `hook:hand_drawn`, `hook:world_drawn`,
+  `hook:world_view_drawn` - draw outputs, not text readbacks.
+
+**Verdict: `blocked(no-client-text-readout)` stands.**
+
+The jar's two packets are unchanged (`PacketGetMonitorLog`/`PacketMonitorLogReady` in
+`rftoolsbase-1.21-6.0.11.jar`, SHA-256 `5195ba53...dd4b00`); the standing read records them as the
+information screen's client-data sync, whose data half this port carries and AM proves.
+
+### Standing rows re-grepped at the pin
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | **0 of 854** hook ids contain "energy"; `block_energy(&mut self, &BlockKey, ModEnergyBuffer)` is a registrar declaration (`default_capabilities.rs:46`) and `ModPhase` runs `Packages, Registration, Setup, Config, World` (Registration before Config) | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `handle:CapabilityKey::new`: "A mod's own capability, answered only by the parts registered for it." | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector` / `selectBlock` / `select_block` in the whole surface | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book` / `openBook` | stands |
+| beacon/lectern/jukebox capture shapes | `block_entity_nbt.rs` at the pin: beacon `Levels` + effects (L685), lectern `Book` + `Page` (L752), jukebox `RecordItem` (L611), campfire an item list + `CookingTimes` (L766) | stand |
+
+### Coverage at this pin (0.2.32 unchanged)
+
+Supersedes the second pass's rows; every verdict is the same.
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-22 (third pass): no handle returns the lines a screen drew; the data half (neighbour energy -> synced readout -> drawn text/bar) is carried and **tested** in AM |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no `ITabletSupport` consumer in this port |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 50481710856, unchanged |
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.32, package 113,241 B `c0cace3a...`, no rebuild and no new
+hosted run (the standing run 50481710856 is cited). The third re-gate at the unchanged pin
+reproduced every standing verdict, `blocked(no-client-text-readout)` for the monitor-log GUI
+included; no family unblocked.
+
+Skills: superpowers/using-superpowers,writing-plans,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: no in-game leg ran - the monitor-log re-gate is blocked(no-client-text-readout) and the 0.2.32 bytes are unchanged, so there is nothing new to capture; the standing run's shots were already handled and deleted in the 0.2.32 slice), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 50481710856, no new dispatch on the unchanged 0.2.32 bytes); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port.** Every standing row was re-measured at `7ec3f5b`
+again: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin grows a `ctl`/handle
+that returns the lines a screen drew, the provider route is `blocked(no-cross-mod-api)`, and
+`capability-reconfigure`, `no-smartwrench-selector-block`, `no-open-book-handle` and the
+beacon/lectern/jukebox shapes stand. If one must be named, the nearest is the **monitor-log GUI**:
+its in-game assertion, once the readback exists, is placing the `rftoolsbase:information_screen`
+against the 600 FE `rftoolsbase:machine_infuser`, opening its monitor screen with a logged entry and
+reading the drawn line back parsed (`energy=600 capacity=60000 mode=power`), with the same screen
+against plain stone as the no-entry control (the line reads no power) and `SELFTEST` inverting the
+600. Re-gate all rows at the next pin; until then the next job is the owner's queued row - do not
+invent one.
+
+## Top-up re-gate at the pin, fourth pass (2026-12-22, 0.2.32 unchanged, GH-primary)
+
+The same re-gate as the 2026-12-21 top-up and its 2026-12-22 second and third passes, re-run at the
+unchanged pin (a respawn re-gate): no unblocked family remains, so the standing rows are re-measured
+rather than re-attempted. Every command with its output is in
+`ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-22-pass4/gate.log` (reproducible with its
+`gate.sh` + `regate.py`).
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok`; `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected
+  continuation-slice answer.
+- Registry state, observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.32**
+  (`kind = "native-mod"`, name `RFTools Base`, sha256 `c0cace3a...`); **no open `submit/rftoolsbase-*`
+  PR** (`gh pr list --state open --search rftoolsbase` -> `[]`); the next product version would be
+  0.2.33, unused. Nothing was published or opened (a slice never does).
+- Manifest 0.2.32 in `horizon-mod.toml` and `Cargo.toml`; pin `7ec3f5b...` / mixins `e59da909...`
+  already declared -> no recut; delivered `rftoolsbase.hmod` **113,241 B**, SHA-256 `c0cace3a...`,
+  the same bytes the registry's 0.2.32 record names.
+- Pin surface (`ports/_shared/sdk/7ec3f5b/surface.json`, file sha256 `1bb50067...`): internal hash
+  `04ed08b9683da208abe5d084cd486403` - the same hash the 0.2.32 gate recorded, so the surface has
+  not changed. 854 hooks / 244 traits / 2,031 handles / 70 functions / 1,934 types.
+- Standing hosted run **50481710856** (`AdLf0208/rftools_base`, `test/github-actions-rftoolsbase`,
+  head `c17ca532`, workflow `test-pipeline`) is still the newest run on the branch and re-verified
+  as `conclusion: success` via `gh run view`; its mirror (`run-50481710856/verdict.txt`) reads
+  `JOBS ladder=success e2e=success` and `PACKAGE_DEPLOYED ... size=113241 sha256=c0cace3a...`;
+  `shots-50481710856/` holds only `shots-manifest.txt`. No new run was dispatched: the bytes are
+  unchanged and this slice changes no product.
+
+### No parsed client text readback at 7ec3f5b (re-measured)
+
+- **39 screen hooks** (`'screen' in id`: listen 14 / replace 5 / cancel 16 / collect 4; the narrower
+  `hook:screen*` prefix gives 32). `hook:screen_draw` is a listen hook that only draws through
+  `draw: &'a mut dyn DrawContext`.
+- **`ScreenView`** carries exactly `id, menu, title, rect, slots, mouse, partial_tick`; 0 fields name
+  text or drawn output - no field holds text a screen drew.
+- **`DrawContext`** has 37 methods; 27 declare a return value (success flags/`Result`s, geometry
+  reads `size`/`text_width`/`translation`/`hotbar_origin`/`game_time_delta_ticks`, clip and
+  translation state, one `TextFieldLayout`) - **none returns the text or lines drawn**.
+- **Every text-carrying hook argument** (9: the tooltip `lines`, `skipped_ids`/`skipped_groups`,
+  item/standalone `models`, sign `lines`) is a `&'a mut` in-parameter a mod pushes into; **0** are
+  non-mut. No hook returns drawn lines.
+- The 94 returning text signatures across traits/handles/functions are id/name getters, host
+  queries, or a re-render of a `Text` the caller already holds (`text::Text::plain`/`render`,
+  `TextField::value`) - none is the lines a screen drew.
+- `ctl screen` reads "the open screen or title menu, its buttons and its slots"; `ctl ui` reads
+  "every widget ... id, kind, label, bounds, value" (`docs/horizon-ctl-commands.md`). Widgets, not
+  drawn text.
+- The only monitor-adjacent candidates are the draw hooks `hook:hand_drawn`, `hook:world_drawn`,
+  `hook:world_view_drawn` - draw outputs, not text readbacks.
+
+**Verdict: `blocked(no-client-text-readout)` stands.**
+
+The jar's two packets are unchanged (`PacketGetMonitorLog`/`PacketMonitorLogReady` in
+`rftoolsbase-1.21-6.0.11.jar`, SHA-256 `5195ba53...dd4b00`); the standing read records them as the
+information screen's client-data sync, whose data half this port carries and AM proves.
+
+### Standing rows re-grepped at the pin
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | **0 of 854** hook ids contain "energy"; `block_energy(&mut self, &BlockKey, ModEnergyBuffer)` is a registrar declaration (`default_capabilities.rs:46`) and `ModPhase` runs `Packages, Registration, Setup, Config, World` (Registration before Config) | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `handle:CapabilityKey::new`: "A mod's own capability, answered only by the parts registered for it." | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector` / `selectBlock` / `select_block` in the whole surface | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book` / `openBook` | stands |
+| beacon/lectern/jukebox capture shapes | `block_entity_nbt.rs` at the pin: beacon `Levels` + effects (L685), lectern `Book` + `Page` (L752), jukebox `RecordItem` (L611), campfire an item list + `CookingTimes` (L766) | stand |
+
+### Coverage at this pin (0.2.32 unchanged)
+
+Supersedes the third pass's rows; every verdict is the same.
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-22 (fourth pass): no handle returns the lines a screen drew; the data half (neighbour energy -> synced readout -> drawn text/bar) is carried and **tested** in AM |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no `ITabletSupport` consumer in this port |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 50481710856, unchanged |
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.32, package 113,241 B `c0cace3a...`, no rebuild and no new
+hosted run (the standing run 50481710856 is cited). The fourth re-gate at the unchanged pin
+reproduced every standing verdict, `blocked(no-client-text-readout)` for the monitor-log GUI
+included; no family unblocked.
+
+Skills: superpowers/using-superpowers,writing-plans,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: no in-game leg ran - the monitor-log re-gate is blocked(no-client-text-readout) and the 0.2.32 bytes are unchanged, so there is nothing new to capture; the standing run's shots were already handled and deleted in the 0.2.32 slice), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 50481710856, no new dispatch on the unchanged 0.2.32 bytes); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port.** Every standing row was re-measured at `7ec3f5b`
+again: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin grows a `ctl`/handle
+that returns the lines a screen drew, the provider route is `blocked(no-cross-mod-api)`, and
+`capability-reconfigure`, `no-smartwrench-selector-block`, `no-open-book-handle` and the
+beacon/lectern/jukebox shapes stand. If one must be named, the nearest is the **monitor-log GUI**:
+its in-game assertion, once the readback exists, is placing the `rftoolsbase:information_screen`
+against the 600 FE `rftoolsbase:machine_infuser`, opening its monitor screen with a logged entry and
+reading the drawn line back parsed (`energy=600 capacity=60000 mode=power`), with the same screen
+against plain stone as the no-entry control (the line reads no power) and `SELFTEST` inverting the
+600. Re-gate all rows at the next pin; until then the next job is the owner's queued row - do not
+invent one.
+
+## Top-up re-gate at the pin, fifth pass (2026-12-22, 0.2.32 unchanged, GH-primary)
+
+The same re-gate as the 2026-12-21 top-up and its 2026-12-22 second, third and fourth passes,
+re-run at the unchanged pin (a respawn re-gate): no unblocked family remains, so the standing rows
+are re-measured rather than re-attempted. Every command with its output is in
+`ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-22-pass5/gate.log` (reproducible with its
+`gate.sh` + `regate.py`, the pass-4 scripts with only the pass name changed).
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok`; `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected
+  continuation-slice answer.
+- Registry state, observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.32**
+  (`kind = "native-mod"`, name `RFTools Base`); **no open `submit/rftoolsbase-*` PR**
+  (`gh pr list --state open --search rftoolsbase` -> `[]`); the next product version would be
+  0.2.33, unused. Nothing was published or opened (a slice never does).
+- Manifest 0.2.32 in `horizon-mod.toml` and `Cargo.toml`; pin `7ec3f5b...` / mixins `e59da909...`
+  already declared -> no recut; delivered `rftoolsbase.hmod` **113,241 B**, SHA-256 `c0cace3a...`,
+  the same bytes the registry's 0.2.32 record names.
+- Pin surface (`ports/_shared/sdk/7ec3f5b/surface.json`, file sha256 `1bb50067...`): internal hash
+  `04ed08b9683da208abe5d084cd486403` - the same hash the 0.2.32 gate recorded, so the surface has
+  not changed. 854 hooks / 244 traits / 2,031 handles / 70 functions / 1,934 types.
+- Standing hosted run **50481710856** (`AdLf0208/rftools_base`, `test/github-actions-rftoolsbase`,
+  head `c17ca532`, workflow `test-pipeline`) is still the newest run on the branch and re-verified
+  as `conclusion: success` via `gh run view`; its mirror (`run-50481710856/verdict.txt`) reads
+  `JOBS ladder=success e2e=success` and `PACKAGE_DEPLOYED ... size=113241 sha256=c0cace3a...`;
+  `shots-50481710856/` holds only `shots-manifest.txt`. No new run was dispatched: the bytes are
+  unchanged and this slice changes no product.
+- Harness pre-edit check (owner's screenshot ruling): `tools/e2e.sh` already launches
+  `--offscreen` (L405) and captures through `SHOT_DIR` (`ctl screenshot "$SHOT_DIR/<name>.png"`,
+  L1274-1275 and later phases), so no harness edit was needed - and none was made.
+
+### No parsed client text readback at 7ec3f5b (re-measured)
+
+- **39 screen hooks** (`'screen' in id`: listen 14 / replace 5 / cancel 16 / collect 4; the narrower
+  `hook:screen*` prefix gives 32). `hook:screen_draw` is a listen hook that only draws through
+  `draw: &'a mut dyn DrawContext`.
+- **`ScreenView`** carries exactly `id, menu, title, rect, slots, mouse, partial_tick`; 0 fields name
+  text or drawn output - no field holds text a screen drew.
+- **`DrawContext`** has 37 methods; 27 declare a return value (success flags/`Result`s, geometry
+  reads `size`/`text_width`/`translation`/`hotbar_origin`/`game_time_delta_ticks`, clip and
+  translation state, one `TextFieldLayout`) - **none returns the text or lines drawn**.
+- **Every text-carrying hook argument** (9: the tooltip `lines`, `skipped_ids`/`skipped_groups`,
+  item/standalone `models`, sign `lines`) is a `&'a mut` in-parameter a mod pushes into; **0** are
+  non-mut. No hook returns drawn lines.
+- The 94 returning text signatures across traits/handles/functions are id/name getters, host
+  queries, or a re-render of a `Text` the caller already holds (`text::Text::plain`/`render`,
+  `TextField::value`) - none is the lines a screen drew.
+- `ctl screen` reads "the open screen or title menu, its buttons and its slots"; `ctl ui` reads
+  "every widget ... id, kind, label, bounds, value" (`docs/horizon-ctl-commands.md`). Widgets, not
+  drawn text.
+- The only monitor-adjacent candidates are the draw hooks `hook:hand_drawn`, `hook:world_drawn`,
+  `hook:world_view_drawn` - draw outputs, not text readbacks.
+
+**Verdict: `blocked(no-client-text-readout)` stands.**
+
+The jar's two packets are unchanged (`PacketGetMonitorLog`/`PacketMonitorLogReady` in
+`rftoolsbase-1.21-6.0.11.jar`, SHA-256 `5195ba53...dd4b00`); the standing read records them as the
+information screen's client-data sync, whose data half this port carries and AM proves.
+
+### Standing rows re-grepped at the pin
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | **0 of 854** hook ids contain "energy"; `block_energy(&mut self, &BlockKey, ModEnergyBuffer)` is a registrar declaration (`default_capabilities.rs:46`) and `ModPhase` runs `Packages, Registration, Setup, Config, World` (`phase.rs:29-39`), so Registration runs before Config | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `handle:CapabilityKey::new`: "A mod's own capability, answered only by the parts registered for it." | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector` / `selectBlock` / `select_block` in the whole surface | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book` / `openBook` | stands |
+| beacon/lectern/jukebox capture shapes | `block_entity_nbt.rs` at the pin: beacon `Levels` + effects (L685), lectern `Book` + `Page` (L752), jukebox `RecordItem` (L611), campfire an item list + `CookingTimes` (L766) | stand |
+
+### Coverage at this pin (0.2.32 unchanged)
+
+Supersedes the fourth pass's rows; every verdict is the same.
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-22 (fifth pass): no handle returns the lines a screen drew; the data half (neighbour energy -> synced readout -> drawn text/bar) is carried and **tested** in AM |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no `ITabletSupport` consumer in this port |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 50481710856, unchanged |
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.32, package 113,241 B `c0cace3a...`, no rebuild and no new
+hosted run (the standing run 50481710856 is cited). The fifth re-gate at the unchanged pin
+reproduced every standing verdict, `blocked(no-client-text-readout)` for the monitor-log GUI
+included; no family unblocked.
+
+Skills: superpowers/using-superpowers,writing-plans,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: no in-game leg ran - the monitor-log re-gate is blocked(no-client-text-readout) and the 0.2.32 bytes are unchanged, so there is nothing new to capture; the standing run's shots were already handled and deleted in the 0.2.32 slice), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 50481710856, no new dispatch on the unchanged 0.2.32 bytes); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port.** Every standing row was re-measured at `7ec3f5b`
+again: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin grows a `ctl`/handle
+that returns the lines a screen drew, the provider route is `blocked(no-cross-mod-api)`, and
+`capability-reconfigure`, `no-smartwrench-selector-block`, `no-open-book-handle` and the
+beacon/lectern/jukebox shapes stand. If one must be named, the nearest is the **monitor-log GUI**:
+its in-game assertion, once the readback exists, is placing the `rftoolsbase:information_screen`
+against the 600 FE `rftoolsbase:machine_infuser`, opening its monitor screen with a logged entry and
+reading the drawn line back parsed (`energy=600 capacity=60000 mode=power`), with the same screen
+against plain stone as the no-entry control (the line reads no power) and `SELFTEST` inverting the
+600. Re-gate all rows at the next pin; until then the next job is the owner's queued row - do not
+invent one.
+
+## Top-up re-gate at the pin, sixth pass (2026-12-22, 0.2.32 unchanged, GH-primary)
+
+The same re-gate as the 2026-12-21 top-up and its 2026-12-22 second to fifth passes, re-run at the
+unchanged pin (a respawn re-gate): no unblocked family remains, so the standing rows are re-measured
+rather than re-attempted. Every command with its output is in
+`ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-22-pass6/gate.log` (reproducible with its
+`gate.sh` + `regate.py`, the pass-5 scripts with only the pass name changed).
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok`; `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected
+  continuation-slice answer.
+- Registry state, observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.32**
+  (`kind = "native-mod"`, name `RFTools Base`); **no open `submit/rftoolsbase-*` PR**
+  (`gh pr list --state open --search rftoolsbase` -> `[]`); the next product version would be
+  0.2.33, unused. Nothing was published or opened (a slice never does).
+- Manifest 0.2.32 in `horizon-mod.toml` and `Cargo.toml`; pin `7ec3f5b...` / mixins `e59da909...`
+  already declared -> no recut; delivered `rftoolsbase.hmod` **113,241 B**, SHA-256 `c0cace3a...`,
+  the same bytes the registry's 0.2.32 record names.
+- Pin surface (`ports/_shared/sdk/7ec3f5b/surface.json`, file sha256 `1bb50067...`): internal hash
+  `04ed08b9683da208abe5d084cd486403` - the same hash the 0.2.32 gate recorded, so the surface has
+  not changed. 854 hooks / 244 traits / 2,031 handles / 70 functions / 1,934 types.
+- Standing hosted run **50481710856** (`AdLf0208/rftools_base`, `test/github-actions-rftoolsbase`,
+  head `c17ca532`, workflow `test-pipeline`) is still the newest run on the branch and re-verified
+  as `conclusion: success` via `gh run view`; its mirror (`run-50481710856/verdict.txt`) reads
+  `JOBS ladder=success e2e=success` and `PACKAGE_DEPLOYED ... size=113241 sha256=c0cace3a...`;
+  `shots-50481710856/` holds only `shots-manifest.txt`. No new run was dispatched: the bytes are
+  unchanged and this slice changes no product.
+- Harness pre-edit check (owner's screenshot ruling): `tools/e2e.sh` already launches
+  `--offscreen` (L405) and captures through `SHOT_DIR` (`ctl screenshot "$SHOT_DIR/<name>.png"`,
+  L1274-1275 and later phases), so no harness edit was needed - and none was made.
+
+### No parsed client text readback at 7ec3f5b (re-measured)
+
+- **39 screen hooks** (`'screen' in id`: listen 14 / replace 5 / cancel 16 / collect 4; the narrower
+  `hook:screen*` prefix gives 32). `hook:screen_draw` is a listen hook that only draws through
+  `draw: &'a mut dyn DrawContext`.
+- **`ScreenView`** carries exactly `id, menu, title, rect, slots, mouse, partial_tick`; 0 fields name
+  text or drawn output - no field holds text a screen drew.
+- **`DrawContext`** has 37 methods; 27 declare a return value (success flags/`Result`s, geometry
+  reads `size`/`text_width`/`translation`/`hotbar_origin`/`game_time_delta_ticks`, clip and
+  translation state, one `TextFieldLayout`) - **none returns the text or lines drawn**.
+- **Every text-carrying hook argument** (9: the tooltip `lines`, `skipped_ids`/`skipped_groups`,
+  item/standalone `models`, sign `lines`) is a `&'a mut` in-parameter a mod pushes into; **0** are
+  non-mut. No hook returns drawn lines.
+- The 94 returning text signatures across traits/handles/functions are id/name getters, host
+  queries, or a re-render of a `Text` the caller already holds (`text::Text::plain`/`render`,
+  `TextField::value`) - none is the lines a screen drew.
+- `ctl screen` reads "the open screen or title menu, its buttons and its slots"; `ctl ui` reads
+  "every widget ... id, kind, label, bounds, value" (`docs/horizon-ctl-commands.md`). Widgets, not
+  drawn text.
+- The only monitor-adjacent candidates are the draw hooks `hook:hand_drawn`, `hook:world_drawn`,
+  `hook:world_view_drawn` - draw outputs, not text readbacks.
+
+**Verdict: `blocked(no-client-text-readout)` stands.**
+
+The jar's two packets are unchanged (`PacketGetMonitorLog`/`PacketMonitorLogReady` in
+`rftoolsbase-1.21-6.0.11.jar`, SHA-256 `5195ba53...dd4b00`); the standing read records them as the
+information screen's client-data sync, whose data half this port carries and AM proves.
+
+### Standing rows re-grepped at the pin
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | **0 of 854** hook ids contain "energy"; `block_energy(&mut self, &BlockKey, ModEnergyBuffer)` is a registrar declaration (`default_capabilities.rs:46`) and `ModPhase` runs `Packages, Registration, Setup, Config, World` (`phase.rs:29-39`), so Registration runs before Config | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `handle:CapabilityKey::new`: "A mod's own capability, answered only by the parts registered for it." | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector` / `selectBlock` / `select_block` in the whole surface | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book` / `openBook` | stands |
+| beacon/lectern/jukebox capture shapes | `block_entity_nbt.rs` at the pin: beacon `Levels` + effects (L685), lectern `Book` + `Page` (L752), jukebox `RecordItem` (L611), campfire an item list + `CookingTimes` (L766) | stand |
+
+### Coverage at this pin (0.2.32 unchanged)
+
+Supersedes the fifth pass's rows; every verdict is the same.
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-22 (sixth pass): no handle returns the lines a screen drew; the data half (neighbour energy -> synced readout -> drawn text/bar) is carried and **tested** in AM |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no `ITabletSupport` consumer in this port |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 50481710856, unchanged |
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.32, package 113,241 B `c0cace3a...`, no rebuild and no new
+hosted run (the standing run 50481710856 is cited). The sixth re-gate at the unchanged pin
+reproduced every standing verdict, `blocked(no-client-text-readout)` for the monitor-log GUI
+included; no family unblocked.
+
+Skills: superpowers/using-superpowers,writing-plans,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: no in-game leg ran - the monitor-log re-gate is blocked(no-client-text-readout) and the 0.2.32 bytes are unchanged, so there is nothing new to capture; the standing run's shots were already handled and deleted in the 0.2.32 slice), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 50481710856, no new dispatch on the unchanged 0.2.32 bytes); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port.** Every standing row was re-measured at `7ec3f5b`
+again: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin grows a `ctl`/handle
+that returns the lines a screen drew, the provider route is `blocked(no-cross-mod-api)`, and
+`capability-reconfigure`, `no-smartwrench-selector-block`, `no-open-book-handle` and the
+beacon/lectern/jukebox shapes stand. If one must be named, the nearest is the **monitor-log GUI**:
+its in-game assertion, once the readback exists, is placing the `rftoolsbase:information_screen`
+against the 600 FE `rftoolsbase:machine_infuser`, opening its monitor screen with a logged entry and
+reading the drawn line back parsed (`energy=600 capacity=60000 mode=power`), with the same screen
+against plain stone as the no-entry control (the line reads no power) and `SELFTEST` inverting the
+600. Re-gate all rows at the next pin; until then the next job is the owner's queued row - do not
+invent one.
+
+## Top-up re-gate at the pin, seventh pass (2026-12-22, 0.2.32 unchanged, GH-primary)
+
+The same re-gate as the 2026-12-21 top-up and its 2026-12-22 second to sixth passes, re-run at the
+unchanged pin (a respawn re-gate): no unblocked family remains, so the standing rows are re-measured
+rather than re-attempted. Every command with its output is in
+`ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-22-pass7/gate.log` (reproducible with its
+`gate.sh` + `regate.py`, the pass-6 scripts with only the pass name changed).
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok`; `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected
+  continuation-slice answer.
+- Registry state, observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.32**
+  (`kind = "native-mod"`, name `RFTools Base`); **no open `submit/rftoolsbase-*` PR**
+  (`gh pr list --state open --search rftoolsbase` -> `[]`); the next product version would be
+  0.2.33, unused. Nothing was published or opened (a slice never does).
+- Manifest 0.2.32 in `horizon-mod.toml` and `Cargo.toml`; pin `7ec3f5b...` / mixins `e59da909...`
+  already declared -> no recut; delivered `rftoolsbase.hmod` **113,241 B**, SHA-256 `c0cace3a...`,
+  the same bytes the registry's 0.2.32 record names.
+- Pin surface (`ports/_shared/sdk/7ec3f5b/surface.json`, file sha256 `1bb50067...`): internal hash
+  `04ed08b9683da208abe5d084cd486403` - the same hash the 0.2.32 gate recorded, so the surface has
+  not changed. 854 hooks / 244 traits / 2,031 handles / 70 functions / 1,934 types.
+- Standing hosted run **50481710856** (`AdLf0208/rftools_base`, `test/github-actions-rftoolsbase`,
+  head `c17ca532`, workflow `test-pipeline`) is still the newest run on the branch and re-verified
+  as `conclusion: success` via `gh run view`; its mirror (`run-50481710856/verdict.txt`) reads
+  `JOBS ladder=success e2e=success` and `PACKAGE_DEPLOYED ... size=113241 sha256=c0cace3a...`;
+  `shots-50481710856/` holds only `shots-manifest.txt`. No new run was dispatched: the bytes are
+  unchanged and this slice changes no product.
+- Harness pre-edit check (owner's screenshot ruling): `tools/e2e.sh` already launches
+  `--offscreen` (L405) and captures through `SHOT_DIR` (`ctl screenshot "$SHOT_DIR/<name>.png"`,
+  L1274-1275 and later phases), so no harness edit was needed - and none was made.
+
+### No parsed client text readback at 7ec3f5b (re-measured)
+
+- **39 screen hooks** (`'screen' in id`: listen 14 / replace 5 / cancel 16 / collect 4; the narrower
+  `hook:screen*` prefix gives 32). `hook:screen_draw` is a listen hook that only draws through
+  `draw: &'a mut dyn DrawContext`.
+- **`ScreenView`** carries exactly `id, menu, title, rect, slots, mouse, partial_tick`; 0 fields name
+  text or drawn output - no field holds text a screen drew.
+- **`DrawContext`** has 37 methods; 27 declare a return value (success flags/`Result`s, geometry
+  reads `size`/`text_width`/`translation`/`hotbar_origin`/`game_time_delta_ticks`, clip and
+  translation state, one `TextFieldLayout`) - **none returns the text or lines drawn**.
+- **Every text-carrying hook argument** (9: the tooltip `lines`, `skipped_ids`/`skipped_groups`,
+  item/standalone `models`, sign `lines`) is a `&'a mut` in-parameter a mod pushes into; **0** are
+  non-mut. No hook returns drawn lines.
+- The 94 returning text signatures across traits/handles/functions are id/name getters, host
+  queries, or a re-render of a `Text` the caller already holds (`text::Text::plain`/`render`,
+  `TextField::value`) - none is the lines a screen drew.
+- `ctl screen` reads "the open screen or title menu, its buttons and its slots"; `ctl ui` reads
+  "every widget ... id, kind, label, bounds, value" (`docs/horizon-ctl-commands.md`). Widgets, not
+  drawn text.
+- The only monitor-adjacent candidates are the draw hooks `hook:hand_drawn`, `hook:world_drawn`,
+  `hook:world_view_drawn` - draw outputs, not text readbacks.
+
+**Verdict: `blocked(no-client-text-readout)` stands.**
+
+The jar's two packets are unchanged (`PacketGetMonitorLog`/`PacketMonitorLogReady` in
+`rftoolsbase-1.21-6.0.11.jar`, SHA-256 `5195ba53...dd4b00`); the standing read records them as the
+information screen's client-data sync, whose data half this port carries and AM proves.
+
+### Standing rows re-grepped at the pin
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | **0 of 854** hook ids contain "energy"; `block_energy(&mut self, &BlockKey, ModEnergyBuffer)` is a registrar declaration (`default_capabilities.rs:46`) and `ModPhase` runs `Packages, Registration, Setup, Config, World` (`phase.rs:29-39`), so Registration runs before Config | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `handle:CapabilityKey::new`: "A mod's own capability, answered only by the parts registered for it." | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector` / `selectBlock` / `select_block` in the whole surface | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book` / `openBook` | stands |
+| beacon/lectern/jukebox capture shapes | `block_entity_nbt.rs` at the pin: beacon `Levels` + effects (L685), lectern `Book` + `Page` (L752), jukebox `RecordItem` (L611), campfire an item list + `CookingTimes` (L766) | stand |
+
+### Coverage at this pin (0.2.32 unchanged)
+
+Supersedes the sixth pass's rows; every verdict is the same.
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-22 (seventh pass): no handle returns the lines a screen drew; the data half (neighbour energy -> synced readout -> drawn text/bar) is carried and **tested** in AM |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no `ITabletSupport` consumer in this port |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 50481710856, unchanged |
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.32, package 113,241 B `c0cace3a...`, no rebuild and no new
+hosted run (the standing run 50481710856 is cited). The seventh re-gate at the unchanged pin
+reproduced every standing verdict, `blocked(no-client-text-readout)` for the monitor-log GUI
+included; no family unblocked.
+
+Skills: superpowers/using-superpowers,writing-plans,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: no in-game leg ran - the monitor-log re-gate is blocked(no-client-text-readout) and the 0.2.32 bytes are unchanged, so there is nothing new to capture; the standing run's shots were already handled and deleted in the 0.2.32 slice), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 50481710856, no new dispatch on the unchanged 0.2.32 bytes); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port.** Every standing row was re-measured at `7ec3f5b`
+again: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin grows a `ctl`/handle
+that returns the lines a screen drew, the provider route is `blocked(no-cross-mod-api)`, and
+`capability-reconfigure`, `no-smartwrench-selector-block`, `no-open-book-handle` and the
+beacon/lectern/jukebox shapes stand. If one must be named, the nearest is the **monitor-log GUI**:
+its in-game assertion, once the readback exists, is placing the `rftoolsbase:information_screen`
+against the 600 FE `rftoolsbase:machine_infuser`, opening its monitor screen with a logged entry and
+reading the drawn line back parsed (`energy=600 capacity=60000 mode=power`), with the same screen
+against plain stone as the no-entry control (the line reads no power) and `SELFTEST` inverting the
+600. Re-gate all rows at the next pin; until then the next job is the owner's queued row - do not
+invent one.
+
+## Top-up re-gate at the pin, eighth pass (2026-12-22, 0.2.32 unchanged, GH-primary)
+
+The same re-gate as the 2026-12-21 top-up and its 2026-12-22 second to seventh passes, re-run at the
+unchanged pin (a respawn re-gate): no unblocked family remains, so the standing rows are re-measured
+rather than re-attempted. Every command with its output is in
+`ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-22-pass8/gate.log` (reproducible with its
+`gate.sh` + `regate.py`, the pass-7 scripts with only the pass name changed).
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok`; `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected
+  continuation-slice answer.
+- Registry state, observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.32**
+  (`kind = "native-mod"`, name `RFTools Base`); **no open `submit/rftoolsbase-*` PR**
+  (`gh pr list --state open --search rftoolsbase` -> `[]`); the next product version would be
+  0.2.33, unused. Nothing was published or opened (a slice never does).
+- Manifest 0.2.32 in `horizon-mod.toml` and `Cargo.toml`; pin `7ec3f5b...` / mixins `e59da909...`
+  already declared -> no recut; delivered `rftoolsbase.hmod` **113,241 B**, SHA-256 `c0cace3a...`,
+  the same bytes the registry's 0.2.32 record names.
+- Pin surface (`ports/_shared/sdk/7ec3f5b/surface.json`, file sha256 `1bb50067...`): internal hash
+  `04ed08b9683da208abe5d084cd486403` - the same hash the 0.2.32 gate recorded, so the surface has
+  not changed. 854 hooks / 244 traits / 2,031 handles / 70 functions / 1,934 types.
+- Standing hosted run **50481710856** (`AdLf0208/rftools_base`, `test/github-actions-rftoolsbase`,
+  head `c17ca532`, workflow `test-pipeline`) is still the newest run on the branch and re-verified
+  as `conclusion: success` via `gh run view`; its mirror (`run-50481710856/verdict.txt`) reads
+  `JOBS ladder=success e2e=success` and `PACKAGE_DEPLOYED ... size=113241 sha256=c0cace3a...`;
+  `shots-50481710856/` holds only `shots-manifest.txt`. No new run was dispatched: the bytes are
+  unchanged and this slice changes no product.
+- Harness pre-edit check (owner's screenshot ruling): `tools/e2e.sh` already launches
+  `--offscreen` (L405) and captures through `SHOT_DIR` (`ctl screenshot "$SHOT_DIR/<name>.png"`,
+  L1274-1275 and later phases), so no harness edit was needed - and none was made.
+
+### No parsed client text readback at 7ec3f5b (re-measured)
+
+- **39 screen hooks** (`'screen' in id`: listen 14 / replace 5 / cancel 16 / collect 4; the narrower
+  `hook:screen*` prefix gives 32). `hook:screen_draw` is a listen hook that only draws through
+  `draw: &'a mut dyn DrawContext`.
+- **`ScreenView`** carries exactly `id, menu, title, rect, slots, mouse, partial_tick`; 0 fields name
+  text or drawn output - no field holds text a screen drew.
+- **`DrawContext`** has 37 methods; 27 declare a return value (success flags/`Result`s, geometry
+  reads `size`/`text_width`/`translation`/`hotbar_origin`/`game_time_delta_ticks`, clip and
+  translation state, one `TextFieldLayout`) - **none returns the text or lines drawn**.
+- **Every text-carrying hook argument** (9: the tooltip `lines`, `skipped_ids`/`skipped_groups`,
+  item/standalone `models`, sign `lines`) is a `&'a mut` in-parameter a mod pushes into; **0** are
+  non-mut. No hook returns drawn lines.
+- The 94 returning text signatures across traits/handles/functions are id/name getters, host
+  queries, or a re-render of a `Text` the caller already holds (`text::Text::plain`/`render`,
+  `TextField::value`) - none is the lines a screen drew.
+- `ctl screen` reads "the open screen or title menu, its buttons and its slots"; `ctl ui` reads
+  "every widget ... id, kind, label, bounds, value" (`docs/horizon-ctl-commands.md`). Widgets, not
+  drawn text.
+- The only monitor-adjacent candidates are the draw hooks `hook:hand_drawn`, `hook:world_drawn`,
+  `hook:world_view_drawn` - draw outputs, not text readbacks.
+
+**Verdict: `blocked(no-client-text-readout)` stands.**
+
+The jar's two packets are unchanged (`PacketGetMonitorLog`/`PacketMonitorLogReady` in
+`rftoolsbase-1.21-6.0.11.jar`, SHA-256 `5195ba53...dd4b00`); the standing read records them as the
+information screen's client-data sync, whose data half this port carries and AM proves.
+
+### Standing rows re-grepped at the pin
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | **0 of 854** hook ids contain "energy"; `block_energy(&mut self, &BlockKey, ModEnergyBuffer)` is a registrar declaration (`default_capabilities.rs:46`) and `ModPhase` runs `Packages, Registration, Setup, Config, World` (`phase.rs:29-39`), so Registration runs before Config | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `handle:CapabilityKey::new`: "A mod's own capability, answered only by the parts registered for it." | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector` / `selectBlock` / `select_block` in the whole surface | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book` / `openBook` | stands |
+| beacon/lectern/jukebox capture shapes | `block_entity_nbt.rs` at the pin: beacon `Levels` + effects (L685), lectern `Book` + `Page` (L752), jukebox `RecordItem` (L611), campfire an item list + `CookingTimes` (L766) | stand |
+
+### Coverage at this pin (0.2.32 unchanged)
+
+Supersedes the seventh pass's rows; every verdict is the same.
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-22 (eighth pass): no handle returns the lines a screen drew; the data half (neighbour energy -> synced readout -> drawn text/bar) is carried and **tested** in AM |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no `ITabletSupport` consumer in this port |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 50481710856, unchanged |
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.32, package 113,241 B `c0cace3a...`, no rebuild and no new
+hosted run (the standing run 50481710856 is cited). The eighth re-gate at the unchanged pin
+reproduced every standing verdict, `blocked(no-client-text-readout)` for the monitor-log GUI
+included; no family unblocked.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: no in-game leg ran - the monitor-log re-gate is blocked(no-client-text-readout) and the 0.2.32 bytes are unchanged, so there is nothing new to capture; the standing run's shots were already handled and deleted in the 0.2.32 slice), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 50481710856, no new dispatch on the unchanged 0.2.32 bytes); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port.** Every standing row was re-measured at `7ec3f5b`
+again: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin grows a `ctl`/handle
+that returns the lines a screen drew, the provider route is `blocked(no-cross-mod-api)`, and
+`capability-reconfigure`, `no-smartwrench-selector-block`, `no-open-book-handle` and the
+beacon/lectern/jukebox shapes stand. If one must be named, the nearest is the **monitor-log GUI**:
+its in-game assertion, once the readback exists, is placing the `rftoolsbase:information_screen`
+against the 600 FE `rftoolsbase:machine_infuser`, opening its monitor screen with a logged entry and
+reading the drawn line back parsed (`energy=600 capacity=60000 mode=power`), with the same screen
+against plain stone as the no-entry control (the line reads no power) and `SELFTEST` inverting the
+600. Re-gate all rows at the next pin; until then the next job is the owner's queued row - do not
+invent one.
+
+## Top-up re-gate at the pin, ninth pass (2026-12-23, 0.2.32 unchanged, GH-primary)
+
+The same re-gate as the 2026-12-21 top-up and its 2026-12-22 second to eighth passes, re-run at the
+unchanged pin (a respawn re-gate): no unblocked family remains, so the standing rows are re-measured
+rather than re-attempted. Every command with its output is in
+`ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-23-pass9/gate.log` (reproducible with its
+`gate.sh` + `regate.py`, the pass-8 scripts with only the pass name changed).
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok`; `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected
+  continuation-slice answer.
+- Registry state, observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.32**
+  (`kind = "native-mod"`, name `RFTools Base`); **no open `submit/rftoolsbase-*` PR**
+  (`gh pr list --state open --search rftoolsbase` -> `[]`); the next product version would be
+  0.2.33, unused. Nothing was published or opened (a slice never does).
+- Manifest 0.2.32 in `horizon-mod.toml` and `Cargo.toml`; pin `7ec3f5b...` / mixins `e59da909...`
+  already declared -> no recut; delivered `rftoolsbase.hmod` **113,241 B**, SHA-256 `c0cace3a...`,
+  the same bytes the registry's 0.2.32 record names.
+- Pin surface (`ports/_shared/sdk/7ec3f5b/surface.json`, file sha256 `1bb50067...`): internal hash
+  `04ed08b9683da208abe5d084cd486403` - the same hash the 0.2.32 gate recorded, so the surface has
+  not changed. 854 hooks / 244 traits / 2,031 handles / 70 functions / 1,934 types.
+- Standing hosted run **50481710856** (`AdLf0208/rftools_base`, `test/github-actions-rftoolsbase`,
+  head `c17ca532`, workflow `test-pipeline`) is still the newest run on the branch and re-verified
+  as `conclusion: success` via `gh run view`; its mirror (`run-50481710856/verdict.txt`) reads
+  `JOBS ladder=success e2e=success` and `PACKAGE_DEPLOYED ... size=113241 sha256=c0cace3a...`;
+  `shots-50481710856/` holds only `shots-manifest.txt`. No new run was dispatched: the bytes are
+  unchanged and this slice changes no product.
+- Harness pre-edit check (owner's screenshot ruling): `tools/e2e.sh` already launches
+  `--offscreen` (L405) and captures through `SHOT_DIR` (`ctl screenshot "$SHOT_DIR/<name>.png"`,
+  L1274-1275 and later phases), so no harness edit was needed - and none was made.
+
+### No parsed client text readback at 7ec3f5b (re-measured)
+
+- **39 screen hooks** (`'screen' in id`: listen 14 / replace 5 / cancel 16 / collect 4; the narrower
+  `hook:screen*` prefix gives 32). `hook:screen_draw` is a listen hook that only draws through
+  `draw: &'a mut dyn DrawContext`.
+- **`ScreenView`** carries exactly `id, menu, title, rect, slots, mouse, partial_tick`; 0 fields name
+  text or drawn output - no field holds text a screen drew.
+- **`DrawContext`** has 37 methods; 27 declare a return value (success flags/`Result`s, geometry
+  reads `size`/`text_width`/`translation`/`hotbar_origin`/`game_time_delta_ticks`, clip and
+  translation state, one `TextFieldLayout`) - **none returns the text or lines drawn**.
+- **Every text-carrying hook argument** (9: the tooltip `lines`, `skipped_ids`/`skipped_groups`,
+  item/standalone `models`, sign `lines`) is a `&'a mut` in-parameter a mod pushes into; **0** are
+  non-mut. No hook returns drawn lines.
+- The 94 returning text signatures across traits/handles/functions are id/name getters, host
+  queries, or a re-render of a `Text` the caller already holds (`text::Text::plain`/`render`,
+  `TextField::value`) - none is the lines a screen drew.
+- `ctl screen` reads "the open screen or title menu, its buttons and its slots"; `ctl ui` reads
+  "every widget ... id, kind, label, bounds, value" (`docs/horizon-ctl-commands.md`). Widgets, not
+  drawn text.
+- The only monitor-adjacent candidates are the draw hooks `hook:hand_drawn`, `hook:world_drawn`,
+  `hook:world_view_drawn` - draw outputs, not text readbacks.
+
+**Verdict: `blocked(no-client-text-readout)` stands.**
+
+The jar's two packets are unchanged (`PacketGetMonitorLog`/`PacketMonitorLogReady` in
+`rftoolsbase-1.21-6.0.11.jar`, SHA-256 `5195ba53...dd4b00`); the standing read records them as the
+information screen's client-data sync, whose data half this port carries and AM proves.
+
+### Standing rows re-grepped at the pin
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | **0 of 854** hook ids contain "energy"; `block_energy(&mut self, &BlockKey, ModEnergyBuffer)` is a registrar declaration (`default_capabilities.rs:46`) and `ModPhase` runs `Packages, Registration, Setup, Config, World` (`phase.rs:29-39`), so Registration runs before Config | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `handle:CapabilityKey::new`: "A mod's own capability, answered only by the parts registered for it." | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector` / `selectBlock` / `select_block` in the whole surface | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book` / `openBook` | stands |
+| beacon/lectern/jukebox capture shapes | `block_entity_nbt.rs` at the pin: beacon `Levels` + effects (L685), lectern `Book` + `Page` (L752), jukebox `RecordItem` (L611), campfire an item list + `CookingTimes` (L766) | stand |
+
+### Coverage at this pin (0.2.32 unchanged)
+
+Supersedes the eighth pass's rows; every verdict is the same.
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-23 (ninth pass): no handle returns the lines a screen drew; the data half (neighbour energy -> synced readout -> drawn text/bar) is carried and **tested** in AM |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no `ITabletSupport` consumer in this port |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 50481710856, unchanged |
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.32, package 113,241 B `c0cace3a...`, no rebuild and no new
+hosted run (the standing run 50481710856 is cited). The ninth re-gate at the unchanged pin
+reproduced every standing verdict, `blocked(no-client-text-readout)` for the monitor-log GUI
+included; no family unblocked.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: no in-game leg ran - the monitor-log re-gate is blocked(no-client-text-readout) and the 0.2.32 bytes are unchanged, so there is nothing new to capture; the standing run's shots were already handled and deleted in the 0.2.32 slice), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; standing run 50481710856, no new dispatch on the unchanged 0.2.32 bytes); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port.** Every standing row was re-measured at `7ec3f5b`
+again: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin grows a `ctl`/handle
+that returns the lines a screen drew, the provider route is `blocked(no-cross-mod-api)`, and
+`capability-reconfigure`, `no-smartwrench-selector-block`, `no-open-book-handle` and the
+beacon/lectern/jukebox shapes stand. If one must be named, the nearest is the **monitor-log GUI**:
+its in-game assertion, once the readback exists, is placing the `rftoolsbase:information_screen`
+against the 600 FE `rftoolsbase:machine_infuser`, opening its monitor screen with a logged entry and
+reading the drawn line back parsed (`energy=600 capacity=60000 mode=power`), with the same screen
+against plain stone as the no-entry control (the line reads no power) and `SELFTEST` inverting the
+600. Re-gate all rows at the next pin; until then the next job is the owner's queued row - do not
+invent one.
+
+## Top-up re-gate at the campaign pin, tenth pass: re-cut to c666da0 (2026-12-23, 0.2.33, GH-primary)
+
+The owner re-pinned the campaign on 2026-12-23 to Horizon
+`c666da0ce8ba97d5542e9d321d40f9df10455e29` + horizon-mixins
+`4b21053b491513f3991272cca1898e39889de06c` (launcher 0.2.114, game 26.3;
+[`ARCHITECTURE.md` §5](../ARCHITECTURE.md)). This pass is the port's first touch at
+the new pin: re-cut, re-gate every standing row, and rebuild the package hosted.
+Gate evidence: `ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-23-pass10/`
+(`gate.sh` + `regate.py` reproduce `gate.log`).
+
+### Gate (first, before any change)
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`MIT status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`registry -> OURS on main: publish an Update`);
+  `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`, the expected
+  continuation answer).
+- Registry state observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.32**
+  (`kind = "native-mod"`, name `RFTools Base`, sha256 `c0cace3a...`); no open
+  `submit/rftoolsbase-*` PR (`gh pr list --state open --search rftoolsbase` -> `[]`). 0.2.33 is
+  unused. Nothing was published or opened (a slice never does).
+- State at the gate (before the re-cut): manifest 0.2.32 at `7ec3f5b`, delivered
+  `rftoolsbase.hmod` 113,241 B `c0cace3a...`.
+- The pin surface at `c666da0` (`ports/_shared/sdk/c666da0/surface.json`): internal hash
+  `73636ac4f898f645bc2ccd6fb77585ff`; 938 hooks / 278 traits / 2,480 handles / 76 functions /
+  2,186 types / 13 capabilities / 4 macros / 6 parts / 3 behaviours.
+- The delivered package's `uses.json` (735 entries, `made_for` `7ec3f5b...`) cross-checked
+  entry by entry against the `c666da0` surface: **731 same, 0 missing, 4 hash-changed** -
+  `hook:can_place_item.pos` and `type:CanPlaceItemEvent.pos` (the event now carries a
+  `BlockPos` and the block `BlockState`; this port reads only `stack`/`slot`, so no source
+  change), `method:LevelHost::tags` (signature unchanged, `fn tags(&self) -> &dyn Tags`),
+  `type:Screen.slots` (a slot is now `ScreenSlot { position, no_item_icon }` - the one real
+  source break). No used entry is missing.
+- The hosted ladder then found two more additions `uses.json` does not name because the port
+  never referenced the field: `ModContainer` and `ModEnergyBuffer` each gained
+  `facing: Option<String>` (`E0063`). Both are `facing: None` here - the machine's faces are
+  world-fixed and all six reach the same slots.
+
+### Standing blocked rows re-measured at c666da0
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(no-client-text-readout)` (monitor-log GUI) | 51 hooks whose id contains `screen` (listen 20 / replace 7 / cancel 18 / collect 6; the `hook:screen*` prefix gives 41). `ScreenView` still carries exactly `id, menu, title, rect, slots, mouse, partial_tick` - no drawn text. `DrawContext` has 33 methods, 21 returning: flags/`Result`s, geometry (`size`, `text_width`, `translation`, `hotbar_origin`, `game_time_delta_ticks`), clip/translation state and one `TextFieldLayout` - none returns text drawn; `gui_paint`/`gui_tooltip` return `Result<(), TextFormError>` (an error type) and `widget_text_field` a layout. 26 hook fields carry `Text`; the only non-`&mut` one is `hook:player_name_format.username: &'a text::Text` (the name being formatted, not a drawn line). 13 surface signatures return `Text`: item/entity/display names, login messages and text parsers (`text_from_json/legacy/nbt`, `text_split`, `hover_name_text`) - none is the lines a screen drew. The new screen APIs are checked one by one: `screen_draw_v2` only adds `pos: Option<[i32; 3]>`; `menu_screen_draw` is another `draw: &mut dyn DrawContext` sink; `screen_init_post_v2` hands `ScreenChild { id, label, bounds, active }` - widget labels, what `ctl ui` already reads; `recipe_book_place/ghost` are mod-menu recipe-book actions. `ctl screen` reads "the open screen or title menu, its buttons and its slots" and `ctl ui` "every widget ... id, kind, label, bounds, value" (`docs/horizon-ctl-commands.md` at the pin). | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `handle:CapabilityKey::new`'s doc is unchanged: "A mod's own capability, answered only by the parts registered for it." The provider registry is keyed by name, but a consumer still needs the same `CapabilityKey<T>` static, and two ports cannot share a symbol table. The one new capability `horizon:kinetic` is a game capability for kinetic networks only, not a general or information-provider bridge. | stands |
+| `blocked(capability-reconfigure)` | **0 of 938** hook ids contain "energy"; `Registrar::block_energy(&mut self, &BlockKey, ModEnergyBuffer)` is still a registration-time declaration (`default_capabilities.rs:43`); `ModEnergyBuffer` fields are `capacity, max_insert, max_extract, insert_faces, extract_faces, facing` with no setter; `ModPhase` runs `Packages, Registration, Setup, Config, World, Reloading` - Registration before Config. | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector` / `selectBlock` / `select_block` in the whole `c666da0` api-source; no block in this port implements one. | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book` / `openBook` in the api-source. The pin's unblock analysis lists this row as still blocked. | stands |
+| beacon / lectern / jukebox capture shapes | `BlockEntityDataView` is still `id / nbt / item_slots / item_slot / copy_item_slot / data_slots`: a raw compound plus mod-container slots, no generic vanilla-container item view. Those block entities keep their own NBT shapes (`Levels`+effects, `Book`+`Page`, `RecordItem`); the api-source has no typed view for them. | stand |
+| `tablet`, `tablet_filled` | no `ITabletSupport`-style consumer surface was added (the new cross-mod bridge is kinetic-only). | not ported, unchanged |
+
+### Newly workable families: none
+
+The new menu/screen surface (`menu_button_click`/`menu_button_valid`, `menu_screen_*`,
+`screen_draw_v2`, `screen_init_post_v2`, `screen_widgets`, `recipe_book_place/ghost`,
+`mod_screen_open_over_menu` + `ScreenOpening::Vanilla`) can enrich menus this port has
+already landed (real buttons instead of slot stand-ins, a recipe-book fill on a mod-owned
+menu), but it does not make any standing row or not-ported family expressible: those still
+need a drawn-text readback, a cross-mod provider type, a config-time capability, a selector
+block, an open-book handle, or vanilla-container item views. No new family is started on
+refinement alone; the next real candidate is still the monitor-log GUI, gated on the readback.
+
+### What changed (0.2.33)
+
+- **Re-cut** with `ports/tools/repin-port.sh rftoolsbase --bump patch --apply`: `[native]
+  horizon` -> `c666da0...`, mixins -> `4b21053b...`, version 0.2.33 in `horizon-mod.toml`;
+  `.horizon/sdk/` staged from `ports/_shared/sdk/c666da0/`; the two retired 404 pin caches
+  removed by the tool's documented rule. No other directory was deleted.
+- `Cargo.toml` version 0.2.33 (the launcher reuses an unchanged manifest's build).
+- `src/lib.rs`: the `ScreenSlot` import and the two slot entries in `screen()` and its glue
+  test; `facing: None` in the `ModContainer` and `ModEnergyBuffer` declarations. No behaviour
+  change.
+- `tools/e2e.sh`: `PIN_BIN` -> `ports/_shared/bin/horizon-c666da0`; the tag-branch item is now
+  `minecraft:anvil` (one tag at this pin) and phase Y expects diamond's six tags (below).
+- `README.md`: 0.2.33, `[native] c666da0 / 4b21053b`, `fits --build c666da0`.
+
+### Harness facts measured this pass (why U/Y changed)
+
+- Horizon `c666da0` ships **convention tags** in code
+  (`crates/horizon-core/src/convention_tags.rs`): `c:dusts` holds `#c:dusts/glowstone` and
+  `#c:dusts/redstone` (L123-125), `c:gems` holds `#c:gems/diamond` (L116-121). In game
+  `minecraft:redstone` therefore resolves to `#c:dusts, #c:dusts/redstone,
+  #minecraft:trim_materials` - the old single-tag expectation was stale game data, not a port
+  defect (run 51371715069 failed exactly there with the three tags observed).
+- The tag phase now sneak-clicks an **anvil** (exactly one tag, `minecraft:anvil`) so the U-X
+  chain keeps its shape, and Y expects diamond's six tags (`#c:gems, #c:gems/diamond,
+  #minecraft:beacon_payment_items, #minecraft:diamond_tool_materials,
+  #minecraft:repairs_diamond_armor, #minecraft:trim_materials`), title `(9 entries)` after the
+  expand and `(8 entries)` after the plain remove. The derivation model (prepared 26.3 data +
+  the port's data + `convention_tags.rs`) reproduces the observed redstone set exactly.
+- The harness's final `PASS:` summary prose still names the pre-fix items (redstone, the trim
+  tag, six expand entries); the assertions around it are the updated ones. Cosmetic,
+  recorded, not re-run for prose.
+
+### Ladder (hosted; campaign pin c666da0; branch `test/github-actions-rftoolsbase`)
+
+| Run | Head | Result |
+|---|---|---|
+| 51357631579 | b32aed8 | ladder red: `fmt --check` - the import wrap and the ScreenSlot literal layout |
+| 51359750198 | ffb0878 | ladder red: `cargo test` exit 101 - `E0063` `ModContainer.facing`, `ModEnergyBuffer.facing` |
+| 51371715069 | (before the tag fix) | e2e red at U: redstone resolved to three tags - the measured red |
+| **51381643924** | bf1dae8 | **green**: fmt `EXIT:0`; **93 tests passed**, 0 failed; clippy `EXIT:0`, 0 warnings; package built twice **114,356 B**, SHA-256 `f3e3f5a216c22e26a6a41aae085fa0d5d48c5fcbea942743f8f21c9a42873448` (`BUILD_CMP=identical`; both builds equal the delivered file); `cargo horizon-mod check` `EXIT:0` (`rftoolsbase 0.2.33 (native-mod, format native-1/c666da0.../4b21053b..., for 26.3)`); `fits --build c666da0` -> `c666da0  made for`, `FITS_EXIT=0`; e2e A-AN `PASS` + `EXIT:0`; inverted `SELFTEST` `FAIL` at AN + `EXIT:1`; `SHOT_GATE=PASS frames=24` |
+
+Evidence: `ports/_shared/evidence/github-actions-probes/rftoolsbase/run-51381643924/`
+(`route-decision.txt`, `unit.log`, `clippy.log`, `fmt.log`, `package-manifest.txt`,
+`package-check.log`, `package-fits.log`, `e2e-human.log`, `e2e-selftest.log`, `shot-gate.txt`,
+`visual-verdict.txt`) and the frames' manifest at
+`ports/_shared/evidence/rftoolsbase/shots-51381643924/shots-manifest.txt`.
+
+### In-game transcript (quoted from the mirrored `e2e-human.log`)
+
+```
+== U: filter GUI sneak-click adds the clicked item's tag (anvil -> #minecraft:anvil) ==
+  player anvil stacks before the tag click (parsed): [{"count":1,"item":"minecraft:anvil","slot":2}]
+  filter entry after the tag click (parsed): [{"components":"{\"rftoolsbase:filter\":{items:[{count:5,id:\"minecraft:diamond\"},{count:5,id:\"minecraft:emerald\"},{count:1,id:\"#minecraft:anvil\"}],mode:\"Whitelist\"}}",...
+  parsed tag line: 'Filter entry added: #minecraft:anvil'
+== Y: filter GUI expand-to-tags (sneak-click diamond entry replaces it by its tags) ==
+  parsed expand line: 'Filter entry expanded: minecraft:diamond -> #c:gems, #c:gems/diamond, #minecraft:beacon_payment_items, #minecraft:diamond_tool_materials, #minecraft:repairs_diamond_armor, #minecraft:trim_materials'
+PASS: ... (the full line in e2e-human.log)
+EXIT:0
+```
+
+Inverted SELFTEST (`e2e-selftest.log`):
+`FAIL: SELFTEST: the click on the screen toggled the lever behind it, so the assertion is
+alive (observed minecraft:lever[face=floor,facing=north,powered=true]) (selftest, must fail)`
++ `EXIT:1`.
+
+### Coverage at this pin (0.2.33)
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured at `c666da0` (pass 10) |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-measured, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-measured, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - re-measured, stands |
+| `manual` | `blocked(no-open-book-handle)` - re-measured, stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - re-measured, stands |
+| `tablet`, `tablet_filled` | **not ported** - no consumer surface |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - run 51381643924 at `c666da0`, same assertions |
+
+### Changelog 0.2.33
+
+Re-cut at Horizon `c666da0` + horizon-mixins `4b21053b` (launcher 0.2.114, game
+26.3). No feature is added or removed: the source adaptations are the pin's
+`ScreenSlot` slot type and the new `facing` fields on the container and energy
+declarations (`facing: None`, world-fixed faces), and the e2e follows the pin's
+convention tags (the tag phase clicks an anvil; expand expects diamond's six
+tags). Every standing blocked row was re-measured at the new pin and stands.
+Version 0.2.33; 93 tests green; package 114,356 B
+`f3e3f5a216c22e26a6a41aae085fa0d5d48c5fcbea942743f8f21c9a42873448`.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 24 frame(s), sha256 265f6a3bb3d8aeac..., per-frame hashes in shots-51381643924/shots-manifest.txt, verdict recorded (all 24 match their parsed assertions), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full run=51381643924 runner_label=ubuntu-24.04); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port at `c666da0`.** Every standing row was
+re-measured at the new pin: the monitor-log GUI is `blocked(no-client-text-readout)` until
+the pin grows a `ctl`/handle that returns the lines a screen drew, the provider route is
+`blocked(no-cross-mod-api)`, and `capability-reconfigure`, `no-smartwrench-selector-block`,
+`no-open-book-handle` and the beacon/lectern/jukebox shapes stand; the new menu/screen APIs
+are refinements of tested families, not unblocked rows. If one must be named, the nearest is
+the **monitor-log GUI**: its in-game assertion, once the readback exists, is placing the
+`rftoolsbase:information_screen` against the 600 FE `rftoolsbase:machine_infuser`, opening
+its monitor screen with a logged entry and reading the drawn line back parsed
+(`energy=600 capacity=60000 mode=power`), with the same screen against plain stone as the
+no-entry control (the line reads no power) and `SELFTEST` inverting the 600. Re-gate all rows
+at the next pin; until then the next job is the owner's queued row - do not invent one.
+
+## Top-up re-gate at the campaign pin, eleventh pass: monitor-log GUI re-check (2026-12-23, 0.2.33 unchanged, GH-primary)
+
+The brief's goal is this file's tail `## Next slice`: re-check the monitor-log GUI family at
+`c666da0` and implement it only if a parsed client text readback exists; otherwise record the
+evidence-only blocked row with exact cites. Gate evidence:
+`ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-23-pass11/` (`gate.sh` + `regate.py`
+reproduce `gate.log`).
+
+### Gate (first, before any judgement)
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok`; `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected
+  continuation-slice answer.
+- Registry state, observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.33**
+  (`kind = "native-mod"`, name `RFTools Base`, sha256 `f3e3f5a2...`; the 0.2.32 record sits below
+  it), merged as PR **#3782** (`Update rftoolsbase 0.2.33`, merged 2026-12-23T17:34:58Z); no open
+  `submit/rftoolsbase-*` PR (`gh pr list --state open --search rftoolsbase` -> `[]`). The next
+  product version would be 0.2.34, unused. Nothing was published or opened (a slice never does).
+- Manifest 0.2.33 at pin `c666da0ce8ba97d5542e9d321d40f9df10455e29` / mixins
+  `4b21053b491513f3991272cca1898e39889de06c`; delivered `rftoolsbase.hmod` **114,356 B**, SHA-256
+  `f3e3f5a216c22e26a6a41aae085fa0d5d48c5fcbea942743f8f21c9a42873448`, the same bytes the
+  registry's 0.2.33 record names.
+- Delivered package `uses.json`: made_for `c666da0`, **776 entries, 776 same / 0 changed / 0
+  missing** against the `c666da0` surface - the re-cut package's used surface is exactly the
+  current pin's.
+- Pin surface (`ports/_shared/sdk/c666da0/surface.json`, internal hash
+  `73636ac4f898f645bc2ccd6fb77585ff`): 938 hooks / 278 traits / 2,480 handles / 76 functions /
+  2,186 types / 13 capabilities / 4 macros / 6 parts / 3 behaviours.
+
+### The re-measure: still no parsed client text readback at c666da0
+
+The exact greps are in `gate.log` §B; one item each:
+
+- **51 hooks whose id contains `screen`** (listen 20 / replace 7 / cancel 18 / collect 6; the
+  narrower `hook:screen*` prefix gives 41). `hook:screen_draw` is a listen hook that only draws
+  through `draw: &'a mut dyn DrawContext`.
+- **`ScreenView`** (`crates/horizon-mod-vocab/src/client/types.rs:990`) carries exactly
+  `id, menu, title, rect, slots, mouse, partial_tick` - no field holds text a screen drew.
+- **`DrawContext`** (`crates/horizon-mod-vocab/src/host/draw.rs:66`): 33 methods, 21 with a return
+  value - success flags/`Result`s (`TextFormError`, `GuiPaintError`, `GuiClipRefusal`,
+  `GuiEntityError`), geometry (`size` :68, `text_width` :161, translation, hotbar origin, game time
+  delta), clip/translation state and one `TextFieldLayout` (:372). **None returns the text or lines
+  drawn**; `text` itself (:118) is `fn text(&mut self, ...)` with no return.
+- **Every text-carrying hook argument** (26 fields) is a `&mut` in-parameter a mod pushes into
+  (tooltip `lines`, chat `message`/`replies`, sign lines, toast title/description, ...); the only
+  non-`&mut` one is `hook:player_name_format.username: &'a text::Text` - the name being formatted,
+  not a drawn line.
+- **The 13 surface signatures returning `Text`** are display names (`ItemStack::display_name`,
+  `EntityRef::custom_name`, `BossBarRef::name`, `DisplayRef::text`), lore, a command error
+  message, a login refusal reason, text parsers (`text_from_json/legacy/nbt`, `text_split`) and
+  `hover_name_text` - none is the lines a screen drew.
+- **The new screen APIs at this pin, checked one by one**: `screen_draw_v2` only adds
+  `pos: Option<[i32; 3]>` to the same draw sink; `menu_screen_draw` is another
+  `draw: &mut dyn DrawContext`; `screen_init_post_v2` hands
+  `ScreenChild { id, label, bounds, active }` (`client/types.rs:1041`) - widget labels, what
+  `ctl ui` already reads; `screen_widgets` is a collect hook pushing
+  `ScreenWidget { id, label, rect, active }` (`client/types.rs:1082`) into `&mut Vec`;
+  `screen_widget_click` gets the widget's own id back; `recipe_book_place/ghost` are mod-menu
+  recipe-book actions; `menu_button_click/valid` carry click contexts.
+- **`ctl` reads widgets, not drawn text**: `screen` reads "the open screen or title menu, its
+  buttons and its slots" and `ui` "every widget ... id, kind, label, bounds, value"
+  (`ports/_shared/pins/horizon-c666da0/docs/horizon-ctl-commands.md:41`, `:92`).
+  `TextField::value` (`client/widgets.rs:188`) is a text field's own input text, not lines drawn.
+
+**Verdict: `blocked(no-client-text-readout)` stands.** No monitor screen exists in this port
+either: the jar's two packets (`PacketGetMonitorLog`/`PacketMonitorLogReady`) are the information
+screen's client-data sync (read in pass 10; the jar is unchanged, SHA-256 `5195ba53...dd4b00`),
+whose data half this port carries on the pin's own route (the server tick reads the neighbour
+`ENERGY` capability, syncs the readout keys, `block_entity_submit` draws the text/bar, and
+`/rftoolsbase screen` parses the synced compound). The brief's in-game assertion -
+information_screen against the 600 FE machine_infuser, its monitor screen opened with a logged
+entry, the drawn line read back parsed as `energy=600 capacity=60000 mode=power`, stone as the
+`energy=none` control and `SELFTEST` inverting the 600 - needs the readback that does not exist, so
+no new in-game leg ran and nothing was implemented.
+
+### Other standing rows re-measured at c666da0
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | 0 of 938 hook ids contain "energy"; `ModEnergyBuffer` fields `capacity, max_insert, max_extract, insert_faces, extract_faces, facing` (no setter); `ModPhase` order `Packages, Registration, Setup, Config, World, Reloading` - Registration before Config | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `CapabilityKey::new` doc (`item/capability.rs:132`): "A mod's own capability, answered only by the parts registered for it." | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector`/`selectBlock`/`select_block` in the api-source | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book`/`openBook` | stands |
+| beacon / lectern / jukebox capture shapes | `BlockEntityDataView` reads as a raw view (id/nbt/item slots), no typed vanilla-container item view | stand |
+
+### Standing hosted run (0.2.33 bytes, unchanged)
+
+`AdLf0208/rftools_base`, branch `test/github-actions-rftoolsbase`, run **51381643924** (head
+`bf1dae8`, workflow `test-pipeline`, conclusion `success`): fmt `EXIT:0`; **93 tests passed**, 0
+failed; clippy 0 warnings; package x2 byte-identical **114,356 B** `f3e3f5a2...`
+(`BUILD_CMP=identical`, both builds equal the delivered file); `CHECK_EXIT:0`; `FITS_EXIT:0`;
+e2e A-AN `PASS` + `EXIT:0`; inverted `SELFTEST` `FAIL` + `EXIT:1`; `SHOT_GATE=PASS frames=24`.
+No new run was dispatched: no product byte changed.
+
+### Coverage at this pin (0.2.33 unchanged)
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-23 (pass 11): no handle returns the lines a screen drew; the data half is carried and **tested** in AM |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no consumer surface |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 51381643924, unchanged |
+
+### Changelog (no version: evidence-only)
+
+No product bytes changed: version 0.2.33, package 114,356 B `f3e3f5a2...`, no rebuild and no new
+hosted run (the standing run 51381643924 is cited). The monitor-log GUI re-check reproduced
+`blocked(no-client-text-readout)` at `c666da0`: the screen surface is draw/cancel/input, `ScreenView`
+carries no text, `DrawContext` is a draw sink, and `ctl` reads widgets only.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (read; no Rust change)
+
+Visual: headless (evidence-only slice: no in-game leg ran - the monitor-log GUI re-check is blocked(no-client-text-readout) at c666da0 and the 0.2.33 package is unchanged, so there is nothing new to capture; the standing run's shots were already read and deleted in the 0.2.33 slice), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full run=51381643924 runner_label=ubuntu-24.04; standing run, no new dispatch on the unchanged 0.2.33 bytes); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port at `c666da0`.** Every standing row was re-measured at
+the pin again in this pass: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin
+grows a `ctl`/handle that returns the lines a screen drew, the provider route is
+`blocked(no-cross-mod-api)`, and `capability-reconfigure`, `no-smartwrench-selector-block`,
+`no-open-book-handle` and the beacon/lectern/jukebox shapes stand. If one must be named, the
+nearest is the **monitor-log GUI**: its in-game assertion, once the readback exists, is placing
+the `rftoolsbase:information_screen` against the 600 FE `rftoolsbase:machine_infuser`, opening its
+monitor screen with a logged entry and reading the drawn line back parsed
+(`energy=600 capacity=60000 mode=power`), with the same screen against plain stone as the
+no-entry control (`energy=none`) and `SELFTEST` inverting the 600. Re-gate all rows at the next
+pin; until then the next job is the owner's queued row - do not invent one.
+
+## Re-pin re-cut to ee172b7 + monitor-log GUI re-check, twelfth pass (2026-12-24, 0.2.34, GH-primary)
+
+The brief's goal is this file's tail `## Next slice`: re-check the monitor-log GUI family at the new
+campaign pin `ee172b7` and implement it only if a parsed client text readback exists; otherwise
+record the evidence-only blocked row with exact cites. The pin moved on 2026-12-24 (ARCHITECTURE.md
+§5): Horizon `ee172b7b26ebc080a62d0914363e5e3c4de68c84` + horizon-mixins
+`4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.123, game 26.4.1. Gate evidence:
+`ports/_shared/evidence/rftoolsbase/topup-gate-2026-12-24-pass12/` (`gate.sh` + `regate.py`
+reproduce `gate.log`); hosted evidence:
+`ports/_shared/evidence/github-actions-probes/rftoolsbase/run-51654464653/` and
+`ports/_shared/evidence/rftoolsbase/repin-ee172b7/`.
+
+### Gate (first, before any judgement)
+
+- `licence-gate.py rftoolsbase` -> exit 0 (`rftoolsbase: MIT  status=ported -> dispatchable`);
+  `dispatch-gate.py rftoolsbase` -> exit 0 (`licence -> MIT: ok`; `registry -> OURS on main
+  (status=ported): publish an Update, never an Add`).
+- `precheck-mod.py rftoolsbase` -> exit 3 (`already ported - not a new dispatch`): the expected
+  continuation-slice answer.
+- Registry state, observed before any action: main's `mods/rftoolsbase.toml` head is **0.2.33**
+  (`kind = "native-mod"`, name `RFTools Base`, sha256 `f3e3f5a2...`; the 0.2.32 record sits below
+  it, merged as PR #3782); no open `submit/rftoolsbase-*` PR (`gh pr list --state open --search
+  rftoolsbase` -> `[]`). The next product version 0.2.34 was unused; the re-cut used it. Nothing
+  was published or opened (a slice never does).
+- Pin surface (`ports/_shared/sdk/ee172b7/surface.json`, internal hash
+  `c0dd0185d03c1947b1d5f98eeed24890`, `surface.source = breaking`): 961 hooks / 289 traits / 2,656
+  handles / 82 functions / 2,275 types / 16 capabilities / 4 macros / 6 parts / 3 behaviours.
+
+### What changed (re-cut + pin adaptation)
+
+- `bash ports/tools/repin-port.sh rftoolsbase --bump patch --apply` (exit 0): `horizon-mod.toml`
+  0.2.33 -> **0.2.34**, game 26.3 -> **26.4.1**, horizon `c666da0...` -> `ee172b7...`, mixins
+  unchanged `4b21053b...`; `.horizon/sdk` staged from `ports/_shared/sdk/ee172b7/` (`build` =
+  `ee172b7b26...`).
+- `Cargo.toml` version 0.2.34; `tools/e2e.sh` and `tools/e2e-craft.sh` pin paths
+  `ports/_shared/bin/horizon-ee172b7` and `/home/adlf/Desktop/horizon/.local/horizon-client/26.4.1`;
+  `README.md` pin line.
+- `src/lib.rs` pin adaptation (no product-logic change): the three c666da0-era shapes the ee172b7
+  surface changed are adapted to the new SDK:
+  - `Screen.slots` is `Vec<Option<[f32; 2]>>` (`client/screen.rs:58`); `ScreenSlot` is no longer an
+    exported type (the c666da0 form survives only as `wire::published::ScreenSlot`), so
+    `screen()` builds `slots: vec![Some([64.0, 24.0]), Some([118.0, 24.0])]` and the unit test
+    `the_screen_keeps_upstreams_slots_and_panel` asserts the same two positions.
+  - `ModContainer.facing` and `ModEnergyBuffer.facing` are gone (`item/containers.rs:215`, `:276`);
+    the `facing: None` fields are dropped from `container()` and `buffer()`.
+- The delivered package `uses.json` at c666da0 was 776 entries (770 same / 1 changed / 5 missing at
+  ee172b7: `type:Screen.slots` hash, `ModContainer.facing`, `ModEnergyBuffer.facing`,
+  `ScreenSlot`, `ScreenSlot.no_item_icon`, `ScreenSlot.position`); the re-cut package is rebuilt
+  against the ee172b7 surface (`verify-sdk-package.py rftoolsbase`: 1/1).
+
+### The re-measure: still no parsed client text readback at ee172b7
+
+The exact greps are in `gate.log` §B; one item each:
+
+- **51 hooks whose id contains `screen`** (listen 20 / replace 7 / cancel 18 / collect 6; the
+  narrower `hook:screen*` prefix gives 41). `hook:screen_draw` is a listen hook that only draws
+  through `draw: &'a mut dyn DrawContext`.
+- **`ScreenView`** (`crates/horizon-mod-vocab/src/client/types.rs:993`) carries exactly
+  `id, menu, title, rect, slots, mouse, partial_tick` - no field holds text a screen drew.
+- **`DrawContext`** (`crates/horizon-mod-vocab/src/host/draw.rs:66`): 36 methods, 24 with a return
+  value - success flags/`Result`s (`TextFormError`, `GuiPaintError`, `GuiClipRefusal`,
+  `GuiEntityError`), geometry (`size`, `text_width`, translation, hotbar origin, game time delta),
+  clip/translation state and one `TextFieldLayout`. **None returns the text or lines drawn**;
+  `text` itself (:118) is `fn text(&mut self, ...)` with no return.
+- **Every text-carrying hook argument** (26 fields) is a `&mut` in-parameter a mod pushes into
+  (tooltip `lines`, chat `message`/`replies`, sign lines, toast title/description, ...); the only
+  non-`&mut` one is `hook:player_name_format.username: &'a text::Text` - the name being formatted,
+  not a drawn line.
+- **The 13 surface signatures returning `Text`** are display names (`ItemStack::display_name`,
+  `EntityRef::custom_name`, `BossBarRef::name`, `DisplayRef::text`), lore, a command error
+  message, a login refusal reason, text parsers (`text_from_json/legacy/nbt`, `text_split`) and
+  `hover_name_text` - none is the lines a screen drew.
+- **The ee172b7 screen APIs, checked one by one**: `screen_draw_v2` only adds
+  `pos: Option<[i32; 3]>` to the same draw sink; `menu_screen_draw` is another
+  `draw: &mut dyn DrawContext`; `screen_init_post_v2` hands `ScreenChild { id, label, bounds,
+  active }` (`client/types.rs:1044`) - widget labels, what `ctl ui` already reads;
+  `screen_widgets` is a collect hook pushing `ScreenWidget { id, label, rect, active }`
+  (`client/types.rs:1085`) into `&mut Vec`; `screen_widget_click` gets the widget's own id back;
+  `recipe_book_place/ghost` are mod-menu recipe-book actions; the new `slot_highlight_draw`,
+  `tab_list_players` and `compute_hand_fov` are highlight/tab-list/FOV hooks with no drawn text.
+  A grep of the whole api-source for `drawn_text|drawn text|screen_lines|text_drawn|last_text|
+  readback` returns 0 hits in the client/vocab code.
+- **`ctl` reads widgets, not drawn text**: `screen` reads "the open screen or title menu, its
+  buttons and its slots" and `ui` "every widget ... id, kind, label, bounds, value"
+  (`ports/_shared/pins/horizon-ee172b7/docs/horizon-ctl-commands.md:41`, `:92`).
+  `TextField::value` (`client/widgets.rs:188`) is a text field's own input text, not lines drawn.
+
+**Verdict: `blocked(no-client-text-readout)` stands at ee172b7.** No monitor screen exists in this
+port either: the jar's two packets (`PacketGetMonitorLog`/`PacketMonitorLogReady`) are the
+information screen's client-data sync (read in pass 10; the jar is unchanged, SHA-256
+`5195ba53...dd4b00`), whose data half this port carries on the pin's own route (the server tick
+reads the neighbour `ENERGY` capability, syncs the readout keys, `block_entity_submit` draws the
+text/bar, and `/rftoolsbase screen` parses the synced compound). The brief's in-game assertion -
+information_screen against the 600 FE machine_infuser, its monitor screen opened with a logged
+entry, the drawn line read back parsed as `energy=600 capacity=60000 mode=power`, stone as the
+`energy=none` control and `SELFTEST` inverting the 600 - needs the readback that does not exist.
+The carried data half and the drawn line are re-proved at ee172b7 by phase AM (below): the drawn
+line in the frame reads `600/60000 FE` and the parsed synced readout is `energy=600 capacity=60000
+mode=power`, stone reads `energy=none`, the wrench toggles to `graph` (`1%` bar) and back, and the
+inverted SELFTEST leg exits 1.
+
+### Other standing rows re-measured at ee172b7
+
+| Recorded row | Measurement | Result |
+|---|---|---|
+| `blocked(capability-reconfigure)` | 0 of 961 hook ids contain "energy"; `ModEnergyBuffer` fields `capacity, max_insert, max_extract, insert_faces, extract_faces` (no setter, `facing` now removed); `ModPhase` order `Packages, Registration, Setup, Config, World, Reloading` - Registration before Config | stands |
+| `blocked(no-cross-mod-api)` (provider route) | `CapabilityKey` doc (`item/capability.rs:135`): "A mod's own capability, answered only by the parts registered for it." | stands |
+| `blocked(no-smartwrench-selector-block)` | 0 matches for `ISmartWrenchSelector`/`selectBlock`/`select_block` in the api-source | stands |
+| `blocked(no-open-book-handle)` | 0 matches for `open_book`/`openBook` | stands |
+| beacon / lectern / jukebox capture shapes | `BlockEntityDataView` reads as a raw view (id/nbt/item slots), no typed vanilla-container item view | stand |
+
+### Red / green hosted runs (Tier G primary, author repo `AdLf0208/rftools_base`)
+
+- **ROUTE_DECISION:** `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04` (github
+  active 14/20 chosen; sengi backlog 4 >= 4, groundbox quota-exhausted, circle token
+  invalid/suspended, cloudflare platform-ineligible). The shared template was already at launcher
+  0.2.123 / game 26.4.1 at dispatch time, so no branch-workflow patch was needed.
+- **RED run 51653869157** (head `d91020a`, the re-cut 0.2.34 with the first import wrapping):
+  ladder `failure`; `fmt --check` diff in `src/lib.rs:27` (rustfmt wraps the `ServerHost` import
+  onto the same line), `fmt.log` `EXIT:1`; e2e skipped by `needs: ladder`. Fixed the wrapping to
+  rustfmt's exact form.
+- **GREEN run 51654464653** (head `843be2a`, the same bytes after the fmt fix): ladder `success`,
+  e2e `success`.
+  - Unit tests: **93 passed**, 0 failed (`unit.log`, `EXIT:0`).
+  - fmt: `EXIT:0`; clippy: `EXIT:0`, 0 warnings.
+  - Native build: `EXIT:0`.
+  - In-game default e2e: `PASS` + `EXIT:0` (`e2e-human.log`), A-AN all pass; AM read
+    `Information Screen at [201, 101, 4]: energy=600 capacity=60000 mode=power` (nonce=1), graph
+    (nonce=2), back to power (nonce=3), stone control `energy=none` (nonce=4).
+  - Inverted SELFTEST: `FAIL: SELFTEST: the click on the screen toggled the lever behind it, so the
+    assertion is alive (observed minecraft:lever[face=floor,facing=north,powered=true]) (selftest,
+    must fail)` + `EXIT:1` (`e2e-selftest.log`).
+  - Package: two builds byte-identical (`BUILD_CMP=identical`), **114,644 B**, sha256
+    `8ce24f2730137972ffc754b58fcf6530dec03da5f3acd201831b9021f13fe294`; mirrored and deployed from
+    `hmod-package-51654464653` (`package-deployed.txt`).
+  - Registry check: `rftoolsbase 0.2.34 (native-mod, format native-1/ee172b7b.../4b21053b..., for
+    26.4.1)`, `CHECK_EXIT=0` (`package-check.log`).
+  - Fits the pin: `ee172b7  made for`, `FITS_EXIT=0` (`package-fits.log`).
+  - Screenshots: `SHOT_GATE=PASS frames=24`; all 24 read-open against the parsed assertions, verdict
+    in `ports/_shared/evidence/rftoolsbase/slice-ee172b7-visual-verdict-51654464653.txt`, PNGs
+    deleted locally, manifest kept at `shots-51654464653/shots-manifest.txt`.
+  - `verify-sdk-package.py rftoolsbase`: 1/1.
+
+### Coverage at this pin (0.2.34)
+
+| Family | Coverage |
+|---|---|
+| `information_screen` monitor-log GUI (the jar's two packets + drawn text) | `blocked(no-client-text-readout)` - re-measured 2026-12-24 (pass 12): no handle returns the lines a screen drew; the data half is carried and **tested** in AM (run 51654464653) |
+| `information_screen` provider route | `blocked(no-cross-mod-api)` - re-grepped, stands |
+| `machine_infuser` config values in the declared energy capability | `blocked(capability-reconfigure)` - re-grepped, stands |
+| `smartwrench` select-mode associate / select-master | `blocked(no-smartwrench-selector-block)` - stands |
+| `manual` | `blocked(no-open-book-handle)` - stands |
+| `filter_module` capture from beacon / lectern / jukebox | `blocked(shape:...)` - stands |
+| `tablet`, `tablet_filled` | **not ported** - no consumer surface |
+| everything else (machine, filter, card, wrench, screen readout and click-through, carried recipes) | **tested** - standing run 51654464653 at ee172b7 |
+
+### Changelog
+
+0.2.33 -> **0.2.34**: re-cut to Horizon `ee172b7` / mixins `4b21053b` / game 26.4.1 (launcher
+0.2.123) and adapted `src/lib.rs` to the ee172b7 surface (`Screen.slots` as
+`Vec<Option<[f32; 2]>>`, `ModContainer`/`ModEnergyBuffer` `facing` removed). No product behaviour
+changed; the full A-AN e2e suite and the inverted SELFTEST re-proved on the new pin. The
+monitor-log GUI re-check reproduced `blocked(no-client-text-readout)` at ee172b7: the screen
+surface is draw/cancel/input, `ScreenView` carries no text, `DrawContext` is a draw sink, and
+`ctl` reads widgets only.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (read; pin adaptation in `src/lib.rs`)
+
+Visual: screenshots read-open 24 frame(s), sha256 0ed0602c7a099e5f1098072c2edacbe26e1cfe7d0cd44acd152dcd721592ff32, ddb70799e7b854f6ee8e1964334d6d687c2dfb2823fdce66e2157e4087591dce, 01e84065bba5151beaee9fa52fc540040504d2563927d2a9701f72086ea97981, 64f3fa076be74f6edb61c3c4fff40291745e01a06976ec7c9b3e2b7e5c95dc35, 84abc9f13bd5f82451b8aad2fff59f9c81b031af26cd269503709ea25e5a1ece, dd113f1360927c93d69698ce9834537bbbb96dd48f1ba85583164db011559cb1, 8fe93e1a52383489b269375b0ba3688af82a3ca130edf1ab93d073ee460ef4, 5cafee47fc76e774621c13e07c74613c26fd229342f2d9fd039763425e952ff8, 28fac433716c391c218415851805db157f5a553262b982016555a5f6576981ab, 2ffb2a8352803b279aa13e0f04ee691462dea4f15d3edc587ba8f3ad1aa599a7, 58ee940b005b9c2184a66ff89b2644bff0ba75b5be77fc8da75607e4a7f8c345, f289f73ca9cfd629747e42a98fe7a3e158d3ac68ac04d58b03b01ba4da52e64e, 00a2d1009afb4e0fb164cd19e1a82f03e4cb11162e138c353ea850d92fd7d224, 80aebcc662941b54dd5dccb3ef2419d4d68be8d3b4f1d1565794d8d3c9f86516, cc634eeed7b8744b532f87f81df20d84a6cb1f2657ef8ab32cae794b55e593e5, b7e6436527facd6386459063390795c5842ccb94ee8c50bac87237b1a75c3338, d6996ac1f2bb3df3ff3bbfb80fca91443c9ebfa8ce6f9ae9e9573b47c8f41891, fd361e491bec0d282d7189677c3afa3de7f20589c4f2142d60776122307a104d, bb6a8a3180566cb6bb5097e543663b76a912f7144b89617e0afcaadf6dda331d, 370e3d4add1e12d6e08d6d1519516b959e2c4a42ff7ca82bdbe3939036c234c0, e227ac8c049d0e2fe820798b68726a28fa0b562512e0f0f7d5b44a208f2cd32f, 9e74253c6a4453241ebfd4d6c50fe9eb49103f93e46126d14518bb7fc0dd1bbb, fb4e90a56fb8b3f6696ee901dc156615b59d305372855e1be8f55bdda9568869, e24f32adbd643f854531875f22ea20c233313405da926482292af00679284259, verdict recorded (all 24 match their parsed assertions), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full run=51654464653 runner_label=ubuntu-24.04); single backend: no other backend tried
+
+### Next slice
+
+**No workable family remains in this port at `ee172b7`.** Every standing row was re-measured at
+the pin again in this pass: the monitor-log GUI is `blocked(no-client-text-readout)` until the pin
+grows a `ctl`/handle that returns the lines a screen drew, the provider route is
+`blocked(no-cross-mod-api)`, and `capability-reconfigure`, `no-smartwrench-selector-block`,
+`no-open-book-handle` and the beacon/lectern/jukebox shapes stand. If one must be named, the
+nearest is the **monitor-log GUI**: its in-game assertion, once the readback exists, is placing
+the `rftoolsbase:information_screen` against the 600 FE `rftoolsbase:machine_infuser`, opening its
+monitor screen with a logged entry and reading the drawn line back parsed
+(`energy=600 capacity=60000 mode=power`), with the same screen against plain stone as the
+no-entry control (`energy=none`) and `SELFTEST` inverting the 600. Re-gate all rows at the next
+pin; until then the next job is the owner's queued row - do not invent one.
